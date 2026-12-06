@@ -20,6 +20,8 @@ export function setStudioSession(session: StudioSession) {
 }
 
 type Price = {
+    currency: string;
+    unit?: string;
     billing_mode: string;
     input_price: number | null;
     output_price: number | null;
@@ -40,6 +42,8 @@ export type StudioGroup = {
     id: string;
     name: string;
     rate: number;
+    imageRate: number | null;
+    videoRate: number | null;
     subscription: boolean;
     peak: { start: string; end: string; rate: number } | null;
 };

@@ -126,11 +126,14 @@ async function modelsFor(key, group, signal) {
     return (catalog[group] ?? []).filter(({ name }) => available.has(name));
 }
 
-function modelPrices(group, models, channels) {
+function modelPrices(group, models, plaza) {
+    const quotes = plaza?.groups?.find(({ id }) => String(id) === group)?.models ?? [];
     return models.map(({ name, capability, scriptId }) => {
-        const matches = channels.flatMap(({ platforms }) => platforms ?? []).filter(({ groups }) => groups.some(({ id }) => String(id) === group))
-            .flatMap(({ supported_models }) => supported_models).filter((model) => model.name === name);
-        return { name, capability, scriptId, pricing: matches.length === 1 ? matches[0].pricing : null };
+        const quote = quotes.find((model) => model.name === name);
+        const pricing = quote?.pricing && /^[A-Z]{3}$/.test(quote.sale_currency)
+            ? { ...quote.pricing, currency: quote.sale_currency, unit: quote.billing_unit }
+            : null;
+        return { name, capability, scriptId, pricing };
     });
 }
 
@@ -207,6 +210,8 @@ async function serve(req, res, signal) {
         const [groups, rates] = await Promise.all([control("/groups", options), control("/rates", options)]);
         return json(res, 200, groups.filter(({ id }) => Object.hasOwn(catalog, id)).map((group) => ({
             id: String(group.id), name: group.name, rate: rates?.[group.id] ?? group.rate_multiplier,
+            imageRate: group.image_rate_independent ? group.image_rate_multiplier : null,
+            videoRate: group.video_rate_independent ? group.video_rate_multiplier : null,
             subscription: group.subscription_type === "subscription", peak: group.peak_rate_enabled ? {
                 start: group.peak_start, end: group.peak_end, rate: group.peak_rate_multiplier,
             } : null,
@@ -222,8 +227,11 @@ async function serve(req, res, signal) {
     if (task && !catalog[group].some(({ capability }) => capability === "video")) throw new StudioError(404, "此分组未开放视频");
     const keyRequest = () => control(`/groups/${group}/key?create=${Number(connecting)}`, { ...options, user, method: "POST" });
     if (connecting || listing) {
-        const [{ key }, channels] = await Promise.all([keyRequest(), control("/channels", { ...options, user })]);
-        return json(res, 200, modelPrices(group, await modelsFor(key, group, signal), channels));
+        const [{ key }, plaza] = await Promise.all([
+            keyRequest(),
+            control("/pricing", { ...options, user }).catch(() => null),
+        ]);
+        return json(res, 200, modelPrices(group, await modelsFor(key, group, signal), plaza));
     }
     const { key } = await keyRequest();
     const headers = gatewayHeaders(key, req.headers);

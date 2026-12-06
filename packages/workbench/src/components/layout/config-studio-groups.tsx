@@ -56,6 +56,8 @@ export function ConfigStudioGroups({ signal }: { signal: AbortSignal }) {
                     <h3 className="font-medium">{selected.name}</h3>
                     <p className="mt-1 text-sm text-muted-foreground">
                         {selected.subscription ? "订阅分组" : "按量计费"} · 当前分组倍率 {selected.rate}×
+                        {selected.imageRate != null && ` · 生图 ${selected.imageRate}×`}
+                        {selected.videoRate != null && ` · 视频 ${selected.videoRate}×`}
                         {selected.peak && ` · 高峰 ${selected.peak.start}–${selected.peak.end}，${selected.peak.rate}×`}
                     </p>
                     {busy ? <p role="status" className="mt-4 text-sm text-muted-foreground">正在确认可用模型…</p> : !models.length && !error
@@ -80,14 +82,14 @@ function describePrices(price: StudioModel["pricing"]) {
     const quote = (input: number | null, output: number | null, perRequest: number | null) => {
         if (price.billing_mode === "token") {
             const rates = [
-                input == null ? null : `输入 USD ${amount(input * 1_000_000)}`,
-                output == null ? null : `输出 USD ${amount(output * 1_000_000)}`,
+                input == null ? null : `输入 ${price.currency} ${amount(input * 1_000_000)}`,
+                output == null ? null : `输出 ${price.currency} ${amount(output * 1_000_000)}`,
             ].filter(Boolean);
             return rates.length ? `${rates.join(" · ")} / 百万词元` : "";
         }
         if (perRequest == null) return "";
-        const unit = { per_request: "次", image: "张", video: "秒" }[price.billing_mode];
-        return unit ? `USD ${amount(perRequest)} / ${unit}` : "";
+        const unit = { image: "张", video: "秒", second: "秒", minute: "分钟", request: "次", per_request: "次" }[price.unit ?? price.billing_mode];
+        return unit ? `${price.currency} ${amount(perRequest)} / ${unit}` : "";
     };
     const base = quote(price.input_price, price.output_price, price.per_request_price);
     const tiers = (price.intervals ?? []).flatMap((tier) => {

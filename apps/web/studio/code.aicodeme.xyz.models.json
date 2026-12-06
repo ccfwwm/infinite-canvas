@@ -1,0 +1,26 @@
+{
+  "53": [
+    {
+      "name": "gpt-image-2.5",
+      "capability": "image",
+      "scriptId": "openai-image",
+      "endpoints": ["v1/images/generations", "v1/images/edits"]
+    }
+  ],
+  "66": [
+    {
+      "name": "sd-2.0-mini-720p",
+      "capability": "video",
+      "scriptId": "openai-video",
+      "endpoints": ["v1/videos"]
+    }
+  ],
+  "71": [
+    {
+      "name": "deepseek-flash",
+      "capability": "text",
+      "scriptId": "openai-chat-text",
+      "endpoints": ["v1/chat/completions"]
+    }
+  ]
+}
