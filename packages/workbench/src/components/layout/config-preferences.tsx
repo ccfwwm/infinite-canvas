@@ -8,8 +8,12 @@ import type { ModelCapability } from "@infinite-canvas/shared/models";
 import { ModelPicker } from "@workbench/components/model-picker";
 import { generationOptionCatalog, normalizeGenerationOptions, type GenerationOptionCategory } from "@workbench/lib/generation-options";
 import { useConfigStore } from "@workbench/stores/use-config-store";
+import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { creativeStudio } from "@workbench/services/creative-studio";
 import styles from "./app-config-modal.module.css";
 import { SettingsNetworkSwitch } from "./settings-network-controls";
+import { ConfigObjectStorage } from "./config-object-storage";
+import { ConfigPromptSources } from "./config-prompt-sources";
 
 const modelGroups: { capability: ModelCapability; modelKey: "imageModel" | "videoModel" | "textModel" | "audioModel"; label: string }[] = [
     { capability: "image", modelKey: "imageModel", label: "默认生图模型" },
@@ -18,10 +22,12 @@ const modelGroups: { capability: ModelCapability; modelKey: "imageModel" | "vide
     { capability: "audio", modelKey: "audioModel", label: "默认音频模型" },
 ];
 
-export function ConfigPreferences() {
+export function ConfigPreferences({ signal }: { signal: AbortSignal }) {
     const sectionId = useId();
     const config = useConfigStore((state) => state.config);
     const updateConfig = useConfigStore((state) => state.updateConfig);
+    const theme = useThemeStore((state) => state.baseTheme);
+    const [sourcesOpen, setSourcesOpen] = useState(false);
     const options = normalizeGenerationOptions(config.generationOptions);
     const updateOptions = (category: GenerationOptionCategory, next: (typeof options)[GenerationOptionCategory]) => updateConfig("generationOptions", { ...options, [category]: next });
     const toggleOption = (category: GenerationOptionCategory, value: string) => {
@@ -46,7 +52,17 @@ export function ConfigPreferences() {
         } else updateOptions(category, [...current, { value: text, label: label.trim() || (category === "imageCount" ? `${text} 张` : text), enabled: true }]);
     };
     return <>
-        <section aria-labelledby={sectionId} className="mb-4">
+        {creativeStudio ? <section aria-labelledby={sectionId} className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-4">
+            <div>
+                <h3 id={sectionId} className="text-sm font-semibold">界面主题</h3>
+                <p className="mt-1 text-xs text-muted-foreground">偏好保存在当前浏览器的登录账号下。</p>
+            </div>
+            <div className="flex gap-1" role="group" aria-label="界面主题">
+                {(["light", "dark"] as const).map((mode) => <Button key={mode} variant={theme === mode ? "secondary" : "ghost"} aria-pressed={theme === mode} size="sm" onClick={() => useThemeStore.getState().setTheme(mode)}>
+                    {mode === "light" ? "浅色" : "深色"}
+                </Button>)}
+            </div>
+        </section> : <section aria-labelledby={sectionId} className="mb-4">
             <h3 id={sectionId} className="mb-2 text-sm font-semibold">默认模型</h3>
             <div className="grid gap-4 md:grid-cols-2">
                 {modelGroups.map(({ capability, modelKey, label }) => <div key={modelKey} className="mb-6 min-w-0">
@@ -54,7 +70,7 @@ export function ConfigPreferences() {
                     <ModelPicker id={`${sectionId}-${modelKey}`} config={config} value={config[modelKey]} onChange={(model) => updateConfig(modelKey, model)} capability={capability} fullWidth />
                 </div>)}
             </div>
-        </section>
+        </section>}
         <section aria-labelledby={`${sectionId}-options`} className="mb-8">
             <h3 id={`${sectionId}-options`} className="mb-1 text-sm font-semibold">生成可选项</h3>
             <p className="mb-4 text-sm leading-[22px] text-(--channel-tertiary)">决定创作页和画布参数弹窗里出现哪些选项；具体使用哪一个仍在参数弹窗里选择。点击标签即可添加或移除，至少保留一个。</p>
@@ -88,6 +104,17 @@ export function ConfigPreferences() {
             <label htmlFor={`${sectionId}-system-prompt`} className="mb-2 block w-fit text-sm leading-[22px]">系统提示词</label>
             <Textarea id={`${sectionId}-system-prompt`} rows={4} className="min-h-0" value={config.systemPrompt} placeholder="例如：你是一位擅长电影感写实摄影的视觉导演。" onChange={(event) => updateConfig("systemPrompt", event.target.value)} />
         </div>
+        {creativeStudio && <section aria-labelledby={`${sectionId}-advanced`} className="mt-7 space-y-2 border-t border-border pt-4">
+            <h3 id={`${sectionId}-advanced`} className="mb-2 text-sm font-semibold">存储与素材</h3>
+            <details className="rounded-lg border border-border px-3 py-2.5">
+                <summary className="cursor-pointer text-sm font-medium">对象存储</summary>
+                <div className="mt-4"><ConfigObjectStorage /></div>
+            </details>
+            <details className="rounded-lg border border-border px-3 py-2.5" onToggle={(event) => setSourcesOpen(event.currentTarget.open)}>
+                <summary className="cursor-pointer text-sm font-medium">提示词来源</summary>
+                {sourcesOpen && <div className="mt-4"><ConfigPromptSources signal={signal} /></div>}
+            </details>
+        </section>}
     </>;
 }
 

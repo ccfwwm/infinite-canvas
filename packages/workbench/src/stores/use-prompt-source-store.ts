@@ -3,13 +3,14 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 
 import { DEFAULT_PROMPT_SOURCES, createPromptSource, type PromptSource } from "@workbench/services/api/prompt-source-presets";
+import { studioPreferenceKey } from "@workbench/services/creative-studio";
 
 export type PromptSourceSchedule = {
     intervalMinutes: number;
     lastFetchedAt: string;
 };
 
-const PROMPT_SOURCE_STORE_KEY = "infinite-canvas-v1:prompt_source_store";
+const PROMPT_SOURCE_STORE_KEY = studioPreferenceKey("infinite-canvas-v1:prompt_source_store");
 
 const defaultSchedule: PromptSourceSchedule = {
     intervalMinutes: 30,

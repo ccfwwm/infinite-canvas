@@ -1,79 +1,160 @@
-import { useEffect, useState } from "react";
+import { useId, useState, type ComponentType } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AudioLines, Image, Type, Video } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { loadChannelConfig } from "@workbench/stores/use-config-store";
+import type { ModelCapability } from "@infinite-canvas/shared/models";
+import { decodeGroupModel, encodeGroupModel, loadChannelConfig, useConfigStore } from "@workbench/stores/use-config-store";
 import { modelCapabilityLabels } from "@workbench/constant/labels";
-import { fetchStudioGroups, loadStudioGroup, studioSession, type StudioGroup, type StudioModel } from "@workbench/services/creative-studio";
+import { connectStudioGroup, fetchStudioGroups, fetchStudioModels, studioSession, type StudioGroup, type StudioModel } from "@workbench/services/creative-studio";
+
+type ModelPreference = {
+    capability: ModelCapability;
+    key: "imageModel" | "textModel" | "videoModel" | "audioModel";
+    title: string;
+    Icon: ComponentType<{ className?: string }>;
+};
+const preferences: ModelPreference[] = [
+    { capability: "image", key: "imageModel", title: "图片创作", Icon: Image },
+    { capability: "text", key: "textModel", title: "文本创作", Icon: Type },
+    { capability: "video", key: "videoModel", title: "视频创作", Icon: Video },
+    { capability: "audio", key: "audioModel", title: "音频创作", Icon: AudioLines },
+];
+const selectClass = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60";
+const studioCatalogKey = () => ["studio-catalog", studioSession!.user_id];
+
+function useGroupModels(groupId: string) {
+    return useQuery({
+        queryKey: [...studioCatalogKey(), groupId],
+        queryFn: ({ signal }) => fetchStudioModels(groupId, signal),
+        enabled: Boolean(groupId),
+    });
+}
 
 export function ConfigStudioGroups({ signal }: { signal: AbortSignal }) {
-    const [groups, setGroups] = useState<StudioGroup[]>();
-    const [active, setActive] = useState<string>();
-    const [models, setModels] = useState<StudioModel[]>([]);
-    const [error, setError] = useState("");
-    const [busy, setBusy] = useState(false);
-    const [reload, setReload] = useState(0);
-    useEffect(() => {
-        const request = new AbortController();
-        const requestSignal = AbortSignal.any([signal, request.signal]);
-        void fetchStudioGroups(requestSignal).then(setGroups).catch((err) => {
-            if (!requestSignal.aborted) setError(err.message);
-        });
-        return () => request.abort();
-    }, [reload, signal]);
+    const queryClient = useQueryClient();
+    const groups = useQuery({
+        queryKey: studioCatalogKey(),
+        queryFn: ({ signal }) => fetchStudioGroups(signal),
+    });
+    return <section className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        <header className="mb-5 flex flex-wrap items-start justify-between gap-2">
+            <div>
+                <h2 className="text-base font-semibold">模型分组</h2>
+                <p className="mt-1 text-sm text-muted-foreground">按创作类型选择分组和默认模型。选择模型后自动配置密钥并保存到当前账号。</p>
+            </div>
+            <Button variant="ghost" size="sm" disabled={groups.isFetching} onClick={() => void queryClient.invalidateQueries({ queryKey: studioCatalogKey() })}>刷新分组与模型</Button>
+        </header>
+        {groups.isPending && <p role="status" className="text-sm text-muted-foreground">正在读取当前账号的分组…</p>}
+        {groups.isError && <p role="alert" className="mb-4 text-sm text-destructive">{groups.error.message}</p>}
+        {groups.data && (groups.data.length === 0
+            ? <p className="text-sm text-muted-foreground">当前账号暂无可用分组。<a className="ml-2 underline underline-offset-4" href={studioSession!.provider + "/keys"} target="_blank" rel="noreferrer">在词元互联查看</a></p>
+            : <>
+                <div className="grid gap-3 md:grid-cols-2">
+                    {preferences.map((preference) => <ModelPreferenceCard key={preference.key} preference={preference} groups={groups.data} signal={signal} />)}
+                </div>
+                <GroupCatalog groups={groups.data} />
+            </>)}
+    </section>;
+}
 
-    const connect = async (group: StudioGroup) => {
-        setActive(group.id);
-        setModels([]);
+function ModelPreferenceCard({ preference, groups, signal }: { preference: ModelPreference; groups: StudioGroup[]; signal: AbortSignal }) {
+    const id = useId();
+    const { Icon, title, key, capability } = preference;
+    const saved = useConfigStore((state) => state.config[key]);
+    const defaultModel = decodeGroupModel(saved);
+    const [groupChoice, setGroupChoice] = useState<string>();
+    const group = groups.find(({ id }) => id === (groupChoice ?? defaultModel?.groupId));
+    const query = useGroupModels(group?.id ?? "");
+    const models = query.data?.filter((model) => model.scriptId && model.capability === capability) ?? [];
+    const model = group?.id === defaultModel?.groupId ? models.find(({ name }) => name === defaultModel?.model) : undefined;
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState("");
+    const invalidDefault = Boolean(saved && ((!group && groupChoice === undefined) || (group?.id === defaultModel?.groupId && query.isSuccess && !model)));
+
+    const save = async (name: string) => {
+        if (!group || !name) return;
+        setPending(true);
         setError("");
-        setBusy(true);
         try {
-            const available = await loadStudioGroup(group, signal, true);
+            const available = await connectStudioGroup(group, signal);
             await loadChannelConfig();
-            if (!signal.aborted) setModels(available);
-        } catch (err) {
-            if (!signal.aborted) setError(err instanceof Error ? err.message : "分组连接失败");
+            signal.throwIfAborted();
+            if (!available.some((entry) => entry.name === name && entry.capability === capability && entry.scriptId)) {
+                void query.refetch();
+                throw new Error("这个模型已不在分组中，请重新选择");
+            }
+            useConfigStore.getState().updateConfig(key, encodeGroupModel(group.id, name));
+        } catch (cause) {
+            if (!signal.aborted) setError(cause instanceof Error ? cause.message : "模型保存失败，请重试");
         } finally {
-            if (!signal.aborted) setBusy(false);
+            if (!signal.aborted) setPending(false);
         }
     };
-    const selected = groups?.find(({ id }) => id === active);
-    return <section className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6" aria-busy={busy || (!groups && !error)}>
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-semibold">模型分组</h2>
-            <a className="text-sm text-muted-foreground underline-offset-4 hover:underline" href={studioSession!.provider + "/keys"} target="_blank" rel="noreferrer">在词元互联管理</a>
+
+    return <section aria-labelledby={id} className="min-w-0 rounded-xl border border-border bg-muted/20 p-3.5 sm:p-4">
+        <header className="mb-3.5 flex items-center justify-between gap-2">
+            <h3 id={id} className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4 text-muted-foreground" />{title}</h3>
+            <span className="text-xs text-muted-foreground">{pending ? "正在保存…" : model ? "已配置" : "待配置"}</span>
         </header>
-        <div className="grid gap-6 sm:grid-cols-[minmax(9rem,1fr)_2fr]">
-            <div className="grid content-start gap-1.5">
-                {groups?.map((group) => <Button key={group.id} variant={active === group.id ? "secondary" : "ghost"} className="h-auto min-h-10 justify-start gap-2 whitespace-normal text-left" aria-pressed={active === group.id} disabled={busy} onClick={() => void connect(group)}>
-                    {group.name}
-                </Button>)}
-            </div>
-            <div className="min-w-0 border-t border-border pt-4 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
-                {error && <p role="alert" className="mb-3 text-sm text-destructive">{error} <Button variant="link" onClick={() => { if (selected) void connect(selected); else { setError(""); setReload((value) => value + 1); } }}>重试</Button></p>}
-                {!groups && !error && <p role="status" className="text-sm text-muted-foreground">正在读取可用分组…</p>}
-                {groups?.length === 0 && <p className="text-sm text-muted-foreground">当前账号暂无已开放的模型分组。</p>}
-                {!!groups?.length && !selected && <p className="text-sm text-muted-foreground">选择分组后，创作面板就会显示该分组的可用模型。</p>}
-                {selected && <>
-                    <h3 className="font-medium">{selected.name}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                        {selected.subscription ? "订阅分组" : "按量计费"} · 当前分组倍率 {selected.rate}×
-                        {selected.imageRate != null && ` · 生图 ${selected.imageRate}×`}
-                        {selected.videoRate != null && ` · 视频 ${selected.videoRate}×`}
-                        {selected.peak && ` · 高峰 ${selected.peak.start}–${selected.peak.end}，${selected.peak.rate}×`}
-                    </p>
-                    {busy ? <p role="status" className="mt-4 text-sm text-muted-foreground">正在确认可用模型…</p> : !models.length && !error
-                        ? <p className="mt-4 text-sm text-muted-foreground">此分组暂无已开放的模型。</p>
-                        : <ul className="mt-4 divide-y divide-border">
-                            {models.map((model) => <li key={model.name} className="py-2 text-sm">
-                                <span className="break-all font-medium">{model.name}</span>
-                                <span className="ml-2 text-muted-foreground">{modelCapabilityLabels[model.capability]}</span>
-                                {describePrices(model.pricing).map((line) => <p key={line} className="mt-0.5 text-xs text-muted-foreground">{line}</p>)}
-                            </li>)}
-                        </ul>}
-                    <a className="mt-4 inline-block text-xs text-muted-foreground underline" href={studioSession!.provider + "/usage"} target="_blank" rel="noreferrer">查看词元互联实际用量和扣费</a>
-                </>}
-            </div>
-        </div>
+        <label className="mb-1 block text-xs font-medium" htmlFor={id + "-group"}><span className="sr-only">{title}</span>分组</label>
+        <select id={id + "-group"} className={selectClass} value={group?.id ?? ""} disabled={pending} onChange={(event) => {
+            setGroupChoice(event.target.value);
+            setError("");
+        }}>
+            <option value="">选择分组</option>
+            {groups.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+        </select>
+        <label className="mb-1 mt-3 block text-xs font-medium" htmlFor={id + "-model"}><span className="sr-only">{title}</span>默认模型</label>
+        <select id={id + "-model"} className={selectClass} value={model?.name ?? ""} disabled={pending || !models.length} onChange={(event) => void save(event.target.value)}>
+            <option value="" disabled>{!group ? "先选择分组" : query.isPending ? "正在加载模型…" : query.isError ? "读取失败" : models.length ? "选择模型" : "此分组没有可用模型"}</option>
+            {models.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+        </select>
+        {invalidDefault && <p className="mt-2 text-xs text-muted-foreground">原默认模型已不可用，请重新选择。</p>}
+        {group && <div className="mt-2 text-xs leading-5 text-muted-foreground">
+            <GroupRates group={group} />
+            {model && describePrices(model.pricing).map((line) => <p key={line}>{line}</p>)}
+        </div>}
+        {query.isError && <p role="alert" className="mt-2 text-xs text-destructive">{query.error.message} <button type="button" className="underline" onClick={() => void query.refetch()}>重试</button></p>}
+        {error && <p role="alert" className="mt-2 text-xs text-destructive">{error} <a className="underline" href={studioSession!.provider + "/keys"} target="_blank" rel="noreferrer">检查分组和密钥</a></p>}
     </section>;
+}
+
+function GroupCatalog({ groups }: { groups: StudioGroup[] }) {
+    const id = useId();
+    const [groupId, setGroupId] = useState("");
+    const group = groups.find(({ id }) => id === groupId);
+    const query = useGroupModels(group?.id ?? "");
+    return <section className="mt-6 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">全部可用分组 <span className="ml-1 text-xs font-normal text-muted-foreground">{groups.length} 个</span></h3>
+            <a className="text-xs text-muted-foreground underline-offset-4 hover:underline" href={studioSession!.provider + "/usage"} target="_blank" rel="noreferrer">查看实际用量与扣费</a>
+        </div>
+        <label className="sr-only" htmlFor={id}>查询分组模型</label>
+        <select id={id} className={selectClass + " mt-3 sm:max-w-sm"} value={group?.id ?? ""} onChange={(event) => setGroupId(event.target.value)}>
+            <option value="">选择分组，查看所有模型</option>
+            {groups.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+        </select>
+        {group && <div className="mt-2 text-xs text-muted-foreground"><GroupRates group={group} /></div>}
+        {group && query.isPending && <p role="status" className="mt-3 text-sm text-muted-foreground">正在读取模型…</p>}
+        {query.isError && <p role="alert" className="mt-3 text-sm text-destructive">{query.error.message} <button type="button" className="underline" onClick={() => void query.refetch()}>重试</button></p>}
+        {query.data?.length === 0 && <p className="mt-3 text-sm text-muted-foreground">词元互联在此分组未返回模型。</p>}
+        {!!query.data?.length && <ul className="mt-2 divide-y divide-border">{query.data.map((model) => <li key={model.name} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm">
+            <div className="min-w-0">
+                <p className="break-all font-medium">{model.name}</p>
+                {describePrices(model.pricing).map((line) => <p key={line} className="text-xs leading-5 text-muted-foreground">{line}</p>)}
+            </div>
+            <span className="text-xs text-muted-foreground">{model.scriptId && model.capability ? modelCapabilityLabels[model.capability] : "创意坊暂不支持调用"}</span>
+        </li>)}</ul>}
+    </section>;
+}
+
+function GroupRates({ group }: { group: StudioGroup }) {
+    return <p>
+        {group.subscription ? "订阅分组" : "按量计费"} · 分组倍率 {group.rate}×
+        {group.imageRate != null && (" · 生图 " + group.imageRate + "×")}
+        {group.videoRate != null && (" · 视频 " + group.videoRate + "×")}
+        {group.peak && (" · 高峰 " + group.peak.start + "–" + group.peak.end + "，" + group.peak.rate + "×")}
+    </p>;
 }
 
 function describePrices(price: StudioModel["pricing"]) {

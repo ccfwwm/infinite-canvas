@@ -14,6 +14,7 @@ import type { CanvasNodeToolbarItem, PluginMenuItem } from "@infinite-canvas/plu
 import { CanvasToolbarContent } from "./canvas-toolbar-content";
 import { ImageToolSettingsModal } from "./canvas-image-toolbar-settings-modal";
 import { IMAGE_TOOLBAR_PREFERENCES_KEY, isImageToolbarToolVisible, type ImageToolbarPreferences } from "./canvas-image-toolbar-preferences";
+import { studioPreferenceKey } from "@workbench/services/creative-studio";
 
 type CanvasNodeHoverToolbarProps = {
     node: CanvasNodeData | null;
@@ -25,7 +26,7 @@ type CanvasNodeHoverToolbarProps = {
 
 export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraTools = [] }: CanvasNodeHoverToolbarProps) {
     const [preferences, setPreferences] = useState<ImageToolbarPreferences>(() => {
-        const stored = window.localStorage.getItem(IMAGE_TOOLBAR_PREFERENCES_KEY);
+        const stored = window.localStorage.getItem(studioPreferenceKey(IMAGE_TOOLBAR_PREFERENCES_KEY));
         return stored ? JSON.parse(stored) : { visibility: {}, showLabels: false };
     });
     const [draftPreferences, setDraftPreferences] = useState(preferences);
@@ -66,7 +67,7 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
 
     const saveImageToolSettings = () => {
         setPreferences(draftPreferences);
-        window.localStorage.setItem(IMAGE_TOOLBAR_PREFERENCES_KEY, JSON.stringify(draftPreferences));
+        window.localStorage.setItem(studioPreferenceKey(IMAGE_TOOLBAR_PREFERENCES_KEY), JSON.stringify(draftPreferences));
         closeImageToolSettings();
     };
 

@@ -1,5 +1,7 @@
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { BookOpen, Bot, Keyboard, LogOut, Settings2 } from "lucide-react";
+import { BookOpen, Bot, Keyboard, LogOut, Settings2, UserRound } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
 import { DOCS_URL } from "@workbench/constant/env";
@@ -9,7 +11,7 @@ import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { creativeStudio, setStudioSigningOut, studioRequest, studioSessionChanges, studioSignedOut, studioSigningOut } from "@workbench/services/creative-studio";
+import { creativeStudio, fetchStudioAccount, setStudioSigningOut, studioRequest, studioSession, studioSessionChanges, studioSignedOut, studioSigningOut } from "@workbench/services/creative-studio";
 import { toast } from "sonner";
 import { GitHubLink } from "./github-link";
 import { VersionReleaseModal } from "./version-release-modal";
@@ -30,18 +32,18 @@ export function registerBuiltinApplicationActions() {
                 const themeTitle = theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
                 const canvasScope = target.canvasScope;
                 return [
-                    { id: "builtin:docs", type: "external", title: "文档", icon: <BookOpen className="size-4" />, href: DOCS_URL },
-                    { id: "builtin:config", type: "action", title: "配置", icon: <Settings2 className="size-4" />, hidden: !target.showConfig, run: () => {
+                    { id: "builtin:docs", type: "external", title: "文档", icon: <BookOpen className="size-4" />, href: DOCS_URL, hidden: creativeStudio },
+                    { id: "builtin:config", type: "action", title: "配置", icon: <Settings2 className="size-4" />, hidden: !target.showConfig || creativeStudio, run: () => {
                         ctx.scope.signal.throwIfAborted();
                         useConfigStore.getState().openConfigDialog(false);
                     } },
                     { id: "builtin:theme", type: "content", title: themeTitle, content: <AnimatedThemeToggler theme={theme} signal={ctx.scope.signal} onThemeChange={(next) => {
                         ctx.scope.signal.throwIfAborted();
                         useThemeStore.getState().setTheme(next);
-                    }} className={applicationActionClassName} style={style} aria-label={themeTitle} title={themeTitle} /> },
-                    { id: "builtin:version", type: "content", title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
+                    }} className={creativeStudio ? applicationActionClassName + " hidden md:inline-flex" : applicationActionClassName} style={style} aria-label={themeTitle} title={themeTitle} /> },
+                    { id: "builtin:version", type: "content", title: "查看版本更新", content: <VersionReleaseModal className={creativeStudio ? "hidden shrink-0 cursor-pointer text-xs text-muted-foreground hover:text-foreground md:inline-flex" : undefined} style={style} /> },
                     ...(creativeStudio ? [
-                        { id: "studio:logout", type: "action" as const, title: "退出登录", icon: <LogOut className="size-4" />, run: logout },
+                        { id: "studio:account", type: "content" as const, title: "账号", content: <StudioAccountActions /> },
                     ] : [
                         { id: "builtin:github", type: "content" as const, title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
                     ]),
@@ -56,15 +58,51 @@ export function registerBuiltinApplicationActions() {
     });
 }
 
+function StudioAccountActions() {
+    const [busy, setBusy] = useState(false);
+    const account = useQuery({
+        queryKey: ["studio-account", studioSession!.user_id],
+        queryFn: ({ signal }) => fetchStudioAccount(signal),
+        refetchOnWindowFocus: "always",
+    });
+    const username = account.data?.username.trim() || studioSession!.email;
+    const balance = account.data?.balance;
+    const amount = typeof balance === "number" && Number.isFinite(balance) ? `$${balance.toFixed(2)}` : "—";
+    const signOut = async () => {
+        setBusy(true);
+        try { await logout(); }
+        finally { setBusy(false); }
+    };
+    return <div className="flex items-center gap-1 border-l border-border pl-1.5 text-xs sm:gap-2 sm:pl-3">
+        <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-1.5" onClick={() => useConfigStore.getState().openConfigDialog()}>
+            <Settings2 aria-hidden className="size-4" />设置
+        </Button>
+        <div className="flex min-w-0 flex-col px-0.5 sm:flex-row sm:items-center sm:gap-2">
+            <span className="flex min-w-0 items-center gap-1 font-medium" title={username}>
+                <UserRound aria-hidden className="hidden size-3.5 text-muted-foreground sm:block" />
+                <span className="max-w-16 truncate sm:max-w-40">{username}</span>
+            </span>
+            <button type="button" className="cursor-pointer whitespace-nowrap text-left text-muted-foreground tabular-nums hover:text-foreground" title="刷新可用余额" onClick={() => void account.refetch()}>
+                余额 {amount}
+            </button>
+        </div>
+        <Button variant="ghost" size="sm" className="h-8 gap-1 px-1.5" aria-label="退出登录" disabled={busy} onClick={() => void signOut()}>
+            <LogOut aria-hidden className="hidden size-3.5 sm:block" />退出
+        </Button>
+    </div>;
+}
+
 async function logout() {
     if (studioSigningOut) return;
     setStudioSigningOut(true);
     try {
         await studioRequest("/logout", { method: "POST" });
     } catch (error) {
-        setStudioSigningOut(false);
-        toast.error(error instanceof Error ? error.message : "退出失败，请重试");
-        return;
+        if ((error as { status?: number }).status !== 401) {
+            setStudioSigningOut(false);
+            toast.error(error instanceof Error ? error.message : "退出失败，请重试");
+            return;
+        }
     }
     const changes = new BroadcastChannel(studioSessionChanges);
     changes.postMessage("signed-out");
