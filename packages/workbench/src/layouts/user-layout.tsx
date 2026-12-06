@@ -1,3 +1,4 @@
+import { creativeStudio, creativeStudioIcon, creativeStudioName } from "@workbench/services/creative-studio";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useMatch } from "react-router-dom";
@@ -24,7 +25,8 @@ import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { usePluginViewScope } from "@workbench/hooks/use-plugin-view-scope";
 
 const brand = <Link to="/" className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-medium tracking-tight">
-    <span className="size-5 bg-current" style={{ mask: "url(/logo.svg) center / contain no-repeat" }} />无限画布
+    {creativeStudio ? <><img src={creativeStudioIcon} alt="" className="size-6" />{creativeStudioName}</>
+        : <><span className="size-5 bg-current" style={{ mask: "url(/logo.svg) center / contain no-repeat" }} />无限画布</>}
 </Link>;
 
 type NavigationEntry = Omit<PluginLayoutProps["items"][number], "label"> & {

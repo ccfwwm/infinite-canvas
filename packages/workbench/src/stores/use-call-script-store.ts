@@ -1,3 +1,4 @@
+import { creativeStudio } from "@workbench/services/creative-studio";
 import { create } from "zustand";
 import { nanoid } from "nanoid";
 import { storage } from "@workbench/services/storage/runtime";
@@ -21,6 +22,7 @@ type CallScriptStore = ScriptDirectory & {
 const directoryKey = "infinite-canvas:call_scripts";
 
 export function updateCallScripts(change: (current: ScriptDirectory) => ScriptDirectory): Promise<void> {
+    if (creativeStudio) return Promise.reject(new Error("词元创意坊使用内置调用方式"));
     const saved = callScriptsSaved.catch(() => callScriptsReady).then(async () => {
         const current = useCallScriptStore.getState();
         const next = { pluginScripts: current.pluginScripts, ...change(current) };
@@ -55,7 +57,7 @@ export const useCallScriptStore = create<CallScriptStore>(() => ({
 }));
 
 export const callScriptsReady = storage.state.getItem<string>(directoryKey).then((value) => {
-    if (!value) return;
+    if (!value || creativeStudio) return;
     const record = JSON.parse(value) as { state: ScriptDirectory; version: number };
     if (record.version === 1) useCallScriptStore.setState(record.state);
 });

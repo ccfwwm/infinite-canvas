@@ -1,14 +1,16 @@
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { BookOpen, Bot, Keyboard, Settings2 } from "lucide-react";
+import { BookOpen, Bot, Keyboard, LogOut, Settings2 } from "lucide-react";
 import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
 import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-toggler";
 import { DOCS_URL } from "@workbench/constant/env";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { hostActions } from "@workbench/lib/canvas/host-actions";
-import { builtinPlugin } from "@workbench/lib/plugins/registry";
+import { builtinPlugin, closeWorkspaceBinding } from "@workbench/lib/plugins/registry";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { creativeStudio, studioRequest, studioSessionChanges } from "@workbench/services/creative-studio";
+import { toast } from "sonner";
 import { GitHubLink } from "./github-link";
 import { VersionReleaseModal } from "./version-release-modal";
 
@@ -37,8 +39,12 @@ export function registerBuiltinApplicationActions() {
                         ctx.scope.signal.throwIfAborted();
                         useThemeStore.getState().setTheme(next);
                     }} className={applicationActionClassName} style={style} aria-label={themeTitle} title={themeTitle} /> },
-                    { id: "builtin:version", type: "content", title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
-                    { id: "builtin:github", type: "content", title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
+                    ...(creativeStudio ? [
+                        { id: "studio:logout", type: "action" as const, title: "退出登录", icon: <LogOut className="size-4" />, run: logout },
+                    ] : [
+                        { id: "builtin:version", type: "content" as const, title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
+                        { id: "builtin:github", type: "content" as const, title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
+                    ]),
                     ...items,
                     ...(canvasScope ? [
                         { id: "builtin:shortcuts", type: "action" as const, title: "快捷键", icon: <Keyboard className="size-4" />, run: () => hostActions.canvasOpenShortcuts(undefined, ctx.signal) },
@@ -48,6 +54,19 @@ export function registerBuiltinApplicationActions() {
             },
         },
     });
+}
+
+async function logout() {
+    try {
+        await studioRequest("/logout", { method: "POST" });
+    } catch (error) {
+        toast.error(error instanceof Error ? error.message : "退出失败，请重试");
+        return;
+    }
+    const changes = new BroadcastChannel(studioSessionChanges);
+    changes.postMessage("session-changed");
+    changes.close();
+    await closeWorkspaceBinding().finally(() => location.assign("/?login=logout"));
 }
 
 function CanvasAgentAction() {

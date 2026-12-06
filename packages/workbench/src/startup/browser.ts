@@ -1,3 +1,4 @@
+import { creativeStudio, createStudioChannels, restoreStudioGroups } from "../services/creative-studio";
 import { initializePlugins } from "../services/plugins/runtime";
 import { createBrowserStorage } from "../services/storage/browser";
 import { prepareBrowserStorage } from "../services/storage/browser-stores";
@@ -19,14 +20,20 @@ export async function startBrowser() {
     initializeWorkspaceConfig(createBrowserWorkspaceConfig());
     await loadWorkspaceConfig();
     const { createBrowserNetwork } = await import("../services/network/browser");
-    initializeNetwork(createBrowserNetwork());
+    initializeNetwork(creativeStudio ? { kind: "browser", url: (url) => url } : createBrowserNetwork());
     // 模型脚本库在导入时读取存储，必须等存储初始化后再加载。
     const { createBrowserModels } = await import("../services/api/models/browser");
     const { createBrowserChannels } = await import("../services/channels/browser");
-    initializeChannels(createBrowserChannels());
+    initializeChannels(creativeStudio ? createStudioChannels() : createBrowserChannels());
+    if (creativeStudio) await restoreStudioGroups();
     const { loadChannelConfig } = await import("../stores/use-config-store");
     await loadChannelConfig();
     initializeModels(createBrowserModels());
     const { createBrowserPlugins } = await import("../services/plugins/browser");
     initializePlugins(createBrowserPlugins());
+}
+
+export async function closeBrowserWorkspace() {
+    const { closeWorkspaceBinding } = await import("../lib/plugins/registry");
+    await closeWorkspaceBinding();
 }

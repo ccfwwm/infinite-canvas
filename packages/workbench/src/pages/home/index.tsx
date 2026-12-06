@@ -1,3 +1,4 @@
+import { creativeStudio, creativeStudioName } from "@workbench/services/creative-studio";
 import { useEffect, useRef, useState, type UIEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
@@ -111,7 +112,7 @@ export default function HomePage() {
         <div className="mx-auto w-full max-w-6xl px-6 pb-16 pt-12 sm:pt-16">
             <header className="text-center">
                 <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-[38px]">
-                    {greeting()}，今天想要<span className="text-primary">创作</span>什么？
+                    {creativeStudio ? creativeStudioName : <>{greeting()}，今天想要<span className="text-primary">创作</span>什么？</>}
                 </h1>
                 <div className="relative mt-8 inline-flex items-center rounded-full border border-border bg-foreground/[0.03] p-1" aria-label="首页模式">
                     {(["create", "canvas"] as const).map((item) => <button key={item} type="button" aria-pressed={mode === item}

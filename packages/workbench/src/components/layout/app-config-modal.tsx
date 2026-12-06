@@ -14,6 +14,8 @@ import { workspaceConfigWrites } from "@workbench/stores/use-workspace-config-st
 import { getModelConfigIssue, modelOptionLabel, useConfigStore, channelWrites } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { ConfigAppearance } from "./config-appearance";
+import { creativeStudio } from "@workbench/services/creative-studio";
+import { ConfigStudioGroups } from "./config-studio-groups";
 import { ConfigChannels } from "./config-channels";
 import { ConfigExternalAgent } from "./config-external-agent";
 import { ConfigLocalProxy } from "./config-local-proxy";
@@ -26,11 +28,11 @@ import styles from "./app-config-modal.module.css";
 
 type SettingsTab = { id: string; title: string; icon: ReactNode; page?: boolean; hidden?: boolean; Content: (props: { signal: AbortSignal }) => ReactNode };
 const allTabs: SettingsTab[] = [
-    { id: "builtin:channels", title: "渠道", icon: <SlidersHorizontal className="size-[18px]" />, page: true, Content: ConfigChannels },
-    { id: "builtin:external-agent", title: "Agent配置", icon: <Bot className="size-[18px]" />, Content: ConfigExternalAgent },
-    { id: "builtin:plugins", title: "插件", icon: <Puzzle className="size-[18px]" />, page: true, Content: ConfigPlugins },
+    { id: "builtin:channels", title: creativeStudio ? "模型分组" : "渠道", icon: <SlidersHorizontal className="size-[18px]" />, page: true, Content: creativeStudio ? ConfigStudioGroups : ConfigChannels },
+    { id: "builtin:external-agent", title: "Agent配置", hidden: creativeStudio, icon: <Bot className="size-[18px]" />, Content: ConfigExternalAgent },
+    { id: "builtin:plugins", title: "插件", hidden: creativeStudio, icon: <Puzzle className="size-[18px]" />, page: true, Content: ConfigPlugins },
     { id: "builtin:appearance", title: "外观", icon: <Palette className="size-[18px]" />, Content: ConfigAppearance },
-    { id: "builtin:local-proxy", title: "本地代理", icon: <Network className="size-[18px]" />, hidden: network.kind !== "browser", Content: ConfigLocalProxy },
+    { id: "builtin:local-proxy", title: "本地代理", icon: <Network className="size-[18px]" />, hidden: creativeStudio || network.kind !== "browser", Content: ConfigLocalProxy },
     { id: "builtin:object-storage", title: "对象存储", icon: <Server className="size-[18px]" />, Content: ConfigObjectStorage },
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
@@ -102,7 +104,7 @@ function AppConfigPanel() {
                     {tab.icon}<span className="sr-only sm:not-sr-only">{tab.title}</span>
                 </Tabs.Trigger>)}
             </Tabs.List>
-            <div className="mt-4 shrink-0 border-t border-(--channel-line) pt-3">
+            {!creativeStudio && <div className="mt-4 shrink-0 border-t border-(--channel-line) pt-3">
                 <div className="grid grid-cols-2 sm:gap-1">
                     <Button type="button" variant="ghost" className="h-9 min-w-0 px-1 sm:px-2" title="导入配置" aria-label="导入配置" onClick={() => configInputRef.current?.click()}><Upload aria-hidden className="size-4" /><span className="hidden sm:inline">导入</span></Button>
                     <Button type="button" variant="ghost" className="h-9 min-w-0 px-1 sm:px-2" title="导出配置" aria-label="导出配置" onClick={() => {
@@ -110,7 +112,7 @@ function AppConfigPanel() {
                     }}><Download aria-hidden className="size-4" /><span className="hidden sm:inline">导出</span></Button>
                 </div>
                 <p className="m-0 hidden pt-2 text-center text-xs leading-5 whitespace-nowrap text-(--channel-tertiary) sm:block">含密钥，请妥善保管</p>
-            </div>
+            </div>}
         </div>
         <Tabs.Content key={activeId} value={activeId} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {current.page ? <>

@@ -6,6 +6,14 @@
         <meta name="description" content="一个无限画布创作工具" />
         <link rel="icon" href="/logo.svg" />
         <title>无限画布</title>
+        <style>
+            .studio-login{min-height:100dvh;display:grid;place-items:center;padding:32px;box-sizing:border-box;background:#f4f0e9;color:#1f242c;font-family:system-ui,sans-serif}
+            .studio-login-card{max-width:32rem;border-inline-start:2px solid #f65e43;padding:12px 0 12px clamp(24px,6vw,64px)}
+            .studio-login-card h1{font-size:clamp(36px,7vw,62px);letter-spacing:-.06em;margin:10px 0;line-height:1.1}
+            .studio-login-card p{margin:0 0 28px;color:#4d535e}
+            .studio-login-card a{display:inline-block;background:#1844d4;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px}
+            .dark .studio-login{background:#1d1d28;color:#fcf9f5}.dark .studio-login-card p{color:#ccc9d7}
+        </style>
         <script>
             try {
                 var s = JSON.parse(localStorage.getItem("infinite-canvas:theme_store") || "{}");

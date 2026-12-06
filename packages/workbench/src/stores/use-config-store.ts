@@ -6,6 +6,8 @@ import { nanoid } from "nanoid";
 import { toast } from "sonner";
 
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
+import { appDatabase } from "@workbench/utils/indexed-db";
+import { creativeStudio } from "@workbench/services/creative-studio";
 import { channels } from "@workbench/services/channels/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
@@ -181,7 +183,7 @@ export const useConfigStore = create<ConfigStore>()(persist(
         clearPromptContinue: () => set({ shouldPromptContinue: false }),
     }),
     {
-        name: CONFIG_STORE_KEY,
+        name: creativeStudio ? `${appDatabase}:preferences` : CONFIG_STORE_KEY,
         storage: createJSONStorage(() => localStorage),
         version: 3,
         partialize: (state) => ({ config: { ...state.config, channels: [], models: [], apiKey: "", baseUrl: "" } }),
@@ -286,7 +288,7 @@ export async function loadChannelConfig() {
     const saved = await channels.load();
     const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
-    void importChannelFromUrl();
+    if (!creativeStudio) void importChannelFromUrl();
 }
 
 /** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */

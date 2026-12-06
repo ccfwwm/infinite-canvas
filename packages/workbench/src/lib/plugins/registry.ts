@@ -5,6 +5,11 @@ import { usePluginStore } from "@workbench/stores/use-plugin-store";
 
 export const pluginRegistry = new ExtensionRegistry();
 const scope = new PluginScope();
+export async function closeWorkspaceBinding() {
+    scope.cancel();
+    await scope.close();
+}
+
 export const workspaceBinding: ScopeBinding = { kind: "workspace", workspaceId: "workbench", signal: scope.signal };
 export const applicationBinding: ScopeBinding = { kind: "application", signal: scope.signal };
 export const builtinPlugin = pluginRegistry.createInstance({ id: "builtin", scope });

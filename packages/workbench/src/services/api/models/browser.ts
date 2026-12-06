@@ -1,5 +1,6 @@
+import { creativeStudio } from "@workbench/services/creative-studio";
 import { network } from "@workbench/services/network/runtime";
-import { executeModel } from "@infinite-canvas/model-runtime/execute";
+import { assertCallScript, executeModel } from "@infinite-canvas/model-runtime/execute";
 import type { ModelCall } from "@infinite-canvas/shared/model-execution";
 import { useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { createBrowserScriptHost } from "../model-plugin";
@@ -88,6 +89,7 @@ export function createBrowserModels(): ModelAdapter {
             }
         },
         async queryVideoTask({ call, taskId }, options) {
+            if (creativeStudio) assertCallScript({ scripts: [], pluginScripts: [], removedBuiltinIds: [] }, call, "video");
             const state = await executeModel({ ...browserRun(call, options), action: "video-query", taskId }, createBrowserScriptHost(options?.signal));
             return state.status === "failed" ? { status: "failed", error: state.message ?? modelErrorMessages.MODEL_TASK_FAILED } : state;
         },
