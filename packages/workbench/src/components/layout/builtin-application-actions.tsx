@@ -5,11 +5,11 @@ import { AnimatedThemeToggler } from "@workbench/components/ui/animated-theme-to
 import { DOCS_URL } from "@workbench/constant/env";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { hostActions } from "@workbench/lib/canvas/host-actions";
-import { builtinPlugin, closeWorkspaceBinding } from "@workbench/lib/plugins/registry";
+import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { creativeStudio, setStudioSigningOut, studioRequest, studioSessionChanges, studioSigningOut } from "@workbench/services/creative-studio";
+import { creativeStudio, setStudioSigningOut, studioRequest, studioSessionChanges, studioSignedOut, studioSigningOut } from "@workbench/services/creative-studio";
 import { toast } from "sonner";
 import { GitHubLink } from "./github-link";
 import { VersionReleaseModal } from "./version-release-modal";
@@ -69,7 +69,7 @@ async function logout() {
     const changes = new BroadcastChannel(studioSessionChanges);
     changes.postMessage("signed-out");
     changes.close();
-    await closeWorkspaceBinding().finally(() => location.assign("/?login=logout"));
+    window.dispatchEvent(new Event(studioSignedOut));
 }
 
 function CanvasAgentAction() {

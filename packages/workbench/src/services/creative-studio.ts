@@ -5,6 +5,7 @@ export const creativeStudio = import.meta.env?.VITE_CREATIVE_STUDIO === "1";
 export const creativeStudioName = "词元创意坊";
 export const creativeStudioIcon = "/creative-studio.png";
 export const studioSessionChanges = "creative-studio-session";
+export const studioSignedOut = "creative-studio:signed-out";
 
 type StudioSession = { user_id: string; email: string; provider: string };
 export let studioSession: StudioSession | undefined;
@@ -42,7 +43,7 @@ export async function studioRequest<T>(path: string, options?: RequestInit): Pro
     const response = await fetch("/api/studio" + path, { ...options, headers, cache: "no-store" });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-        if (response.status === 401 && studioSession && !studioSigningOut) window.location.reload();
+        if (response.status === 401 && studioSession && !studioSigningOut) window.dispatchEvent(new Event("creative-studio:session-expired"));
         throw new Error(data?.error?.message || "词元互联暂时不可用");
     }
     return data as T;
@@ -56,6 +57,7 @@ export const fetchStudioGroups = (signal?: AbortSignal) => studioRequest<StudioG
 export async function loadStudioGroup(group: StudioGroup, signal: AbortSignal | undefined, connect: boolean) {
     const base = groupBase(group.id);
     const models = await studioRequest<StudioModel[]>(base + (connect ? "/connect" : "/models"), { method: "POST", signal });
+    signal?.throwIfAborted();
     connectedGroups.set(group.id, {
         id: group.id,
         name: group.name,

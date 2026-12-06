@@ -14,7 +14,10 @@ import { navigationTools } from "./navigation";
 initAnalytics();
 document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+export const unmountWorkbench = () => root.unmount();
+
+root.render(
     <React.StrictMode>
         <NavigationContext.Provider value={navigationTools}>
             <AppProviders>
