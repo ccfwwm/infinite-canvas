@@ -24,7 +24,16 @@ type Price = {
     input_price: number | null;
     output_price: number | null;
     per_request_price: number | null;
-    intervals?: Array<{ tier_label?: string }>;
+    intervals?: Array<{
+        tier_label?: string;
+        min_tokens: number;
+        max_tokens: number | null;
+        input_price: number | null;
+        output_price: number | null;
+        input_multiplier: number | null;
+        output_multiplier: number | null;
+        per_request_price: number | null;
+    }>;
 };
 
 export type StudioGroup = {

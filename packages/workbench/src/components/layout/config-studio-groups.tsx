@@ -64,7 +64,7 @@ export function ConfigStudioGroups({ signal }: { signal: AbortSignal }) {
                             {models.map((model) => <li key={model.name} className="py-2 text-sm">
                                 <span className="break-all font-medium">{model.name}</span>
                                 <span className="ml-2 text-muted-foreground">{modelCapabilityLabels[model.capability]}</span>
-                                <p className="mt-0.5 text-xs text-muted-foreground">{describePrice(model.pricing)}</p>
+                                {describePrices(model.pricing).map((line) => <p key={line} className="mt-0.5 text-xs text-muted-foreground">{line}</p>)}
                             </li>)}
                         </ul>}
                     <a className="mt-4 inline-block text-xs text-muted-foreground underline" href={studioSession!.provider + "/usage"} target="_blank" rel="noreferrer">查看词元互联实际用量和扣费</a>
@@ -74,11 +74,31 @@ export function ConfigStudioGroups({ signal }: { signal: AbortSignal }) {
     </section>;
 }
 
-function describePrice(price: StudioModel["pricing"]) {
-    if (!price || price.intervals?.length) return "价格与计费条件详见词元互联";
-    if (price.billing_mode === "per_request" && price.per_request_price != null) return `基础价 USD ${price.per_request_price} / 次`;
-    if (price.billing_mode === "token" && price.input_price != null && price.output_price != null) {
-        return `基础价 USD ${+(price.input_price * 1_000_000).toFixed(6)} 输入 / ${+(price.output_price * 1_000_000).toFixed(6)} 输出，每百万词元`;
-    }
-    return "按词元互联当前价卡计费";
+function describePrices(price: StudioModel["pricing"]) {
+    if (!price) return ["价格与计费条件详见词元互联"];
+    const amount = (value: number) => Number(value.toPrecision(10));
+    const quote = (input: number | null, output: number | null, perRequest: number | null) => {
+        if (price.billing_mode === "token") {
+            const rates = [
+                input == null ? null : `输入 USD ${amount(input * 1_000_000)}`,
+                output == null ? null : `输出 USD ${amount(output * 1_000_000)}`,
+            ].filter(Boolean);
+            return rates.length ? `${rates.join(" · ")} / 百万词元` : "";
+        }
+        if (perRequest == null) return "";
+        const unit = { per_request: "次", image: "张", video: "秒" }[price.billing_mode];
+        return unit ? `USD ${amount(perRequest)} / ${unit}` : "";
+    };
+    const base = quote(price.input_price, price.output_price, price.per_request_price);
+    const tiers = (price.intervals ?? []).flatMap((tier) => {
+        const rate = quote(
+            tier.input_price ?? (price.input_price == null ? null : price.input_price * (tier.input_multiplier ?? 1)),
+            tier.output_price ?? (price.output_price == null ? null : price.output_price * (tier.output_multiplier ?? 1)),
+            tier.per_request_price ?? price.per_request_price,
+        );
+        const label = tier.tier_label || (tier.max_tokens == null ? `至少 ${tier.min_tokens} 词元` : `${tier.min_tokens}–${tier.max_tokens} 词元`);
+        return rate ? [`${label} · ${rate}`] : [];
+    });
+    const lines = [...new Set([...(base ? [`基础价 · ${base}`] : []), ...tiers])];
+    return lines.length ? lines : ["按词元互联当前价卡计费"];
 }
