@@ -14,6 +14,7 @@ FROM nginx:1.27-alpine
 
 COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY LICENSE /usr/share/nginx/html/LICENSE
 COPY apps/web/docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
 RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh
 

@@ -6,7 +6,7 @@
 
 在 Sub2API 设置 `CREATIVE_STUDIO_ORIGIN`、`CREATIVE_STUDIO_SECRET`、`CREATIVE_STUDIO_KEY_SECRET`。两把服务端密钥分别生成并独立保管。后者用于稳定识别各账号分组的专用 Key，更换会改变这些 Key 的标识。源地址填写完整的 HTTPS origin。
 
-在画布服务器设置 `CREATIVE_STUDIO_ORIGIN`、`SUB2API_ORIGIN`、同一份 `CREATIVE_STUDIO_SECRET`，以及 `CREATIVE_STUDIO_CATALOG_FILE`。用 `docker compose -f docker-compose.studio.yml up -d --build` 启动。通过现有 Nginx 代理到 `127.0.0.1:3107`，并为 `/api/studio/` 保留流式响应。只有创意坊服务需要读取服务间密钥。
+在画布服务器设置 `CREATIVE_STUDIO_ORIGIN`、`SUB2API_ORIGIN`、同一份 `CREATIVE_STUDIO_SECRET`，以及 `CREATIVE_STUDIO_CATALOG_FILE`。用 `docker compose -f docker-compose.studio.yml up -d --build` 启动。通过现有 Nginx 代理到 `127.0.0.1:3107`，并为 `/api/studio/` 保留流式响应。部署时将 `STUDIO_CLIENT_MAX_BODY_SIZE` 和 `STUDIO_PROXY_READ_TIMEOUT` 设置为现有 Sub2API 公网网关使用的上传上限和上游读取超时，同步配置外层反代，避免外层默认配置提前拒绝或中断模型请求。只有创意坊服务需要读取服务间密钥。
 
 模型目录按 Sub2API 分组 ID 配置。先以空对象启动，使用两个普通账号联调后逐项录入对应分组、模型、能力、内置调用脚本和协议端点。下面是目录格式示意，示例中的 ID 需要用联调结果替换。
 
