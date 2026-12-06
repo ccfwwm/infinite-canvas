@@ -1,0 +1,25 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_CREATIVE_STUDIO: "1"
+    ports:
+      - "127.0.0.1:3107:3000"
+    volumes:
+      - ./apps/web/studio/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - studio
+    restart: unless-stopped
+  studio:
+    build:
+      context: .
+      dockerfile: apps/web/studio/Dockerfile
+    environment:
+      CREATIVE_STUDIO_ORIGIN: ${CREATIVE_STUDIO_ORIGIN:?Set the public Studio HTTPS origin}
+      SUB2API_ORIGIN: ${SUB2API_ORIGIN:?Set the public Sub2API HTTPS origin}
+      CREATIVE_STUDIO_SECRET: ${CREATIVE_STUDIO_SECRET:?Set the Studio integration secret}
+      CREATIVE_STUDIO_CATALOG_FILE: /run/config/studio-models.json
+    volumes:
+      - ${CREATIVE_STUDIO_CATALOG_FILE:?Set the verified catalog JSON path}:/run/config/studio-models.json:ro
+    restart: unless-stopped
