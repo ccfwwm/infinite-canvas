@@ -1,4 +1,4 @@
-import { creativeStudio, setStudioSession, studioSessionChanges } from "@infinite-canvas/workbench/services/creative-studio";
+import { creativeStudio, setStudioSession, studioSessionChanges, studioSigningOut } from "@infinite-canvas/workbench/services/creative-studio";
 
 async function start() {
     if (creativeStudio) {
@@ -19,13 +19,22 @@ async function start() {
         setBrowserWorkspace(session.user_id);
         const changes = new BroadcastChannel(studioSessionChanges);
         changes.postMessage("session-changed");
-        changes.addEventListener("message", () => void verifySession());
+        changes.addEventListener("message", ({ data }) => void verifySession(data === "signed-out"));
         window.addEventListener("focus", () => void verifySession());
-        async function verifySession() {
+        async function verifySession(signedOut = false) {
+            if (studioSigningOut) return;
             const fresh = await readSession().catch(() => null);
+            if (studioSigningOut) return;
             if (fresh?.status !== 401 && (!fresh?.ok || (await fresh.json()).user_id === session.user_id)) return;
             const { closeBrowserWorkspace } = await import("@infinite-canvas/workbench/startup/browser");
-            await closeBrowserWorkspace().finally(() => location.reload());
+            await closeBrowserWorkspace().finally(() => {
+                if (studioSigningOut) return;
+                if (fresh?.status === 401) {
+                    const next = new URL(location.href);
+                    next.searchParams.set("login", signedOut ? "logout" : "expired");
+                    location.replace(next);
+                } else location.reload();
+            });
         }
     }
     const { startBrowser } = await import("@infinite-canvas/workbench/startup/browser");

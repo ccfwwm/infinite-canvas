@@ -1,3 +1,4 @@
+import { creativeStudio } from "@workbench/services/creative-studio";
 import { network } from "@workbench/services/network/runtime";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -72,6 +73,7 @@ export function useVersionCheck() {
     );
 
     useEffect(() => {
+        if (creativeStudio) return;
         const controller = new AbortController();
         void checkLatestVersion(controller.signal);
         return () => controller.abort();
@@ -79,7 +81,7 @@ export function useVersionCheck() {
 
     const openReleaseModal = useCallback(() => {
         setOpen(true);
-        void checkLatestRelease();
+        if (!creativeStudio) void checkLatestRelease();
     }, [checkLatestRelease]);
 
     return {

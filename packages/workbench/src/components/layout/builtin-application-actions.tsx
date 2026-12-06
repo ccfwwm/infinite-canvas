@@ -9,7 +9,7 @@ import { builtinPlugin, closeWorkspaceBinding } from "@workbench/lib/plugins/reg
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { creativeStudio, studioRequest, studioSessionChanges } from "@workbench/services/creative-studio";
+import { creativeStudio, setStudioSigningOut, studioRequest, studioSessionChanges, studioSigningOut } from "@workbench/services/creative-studio";
 import { toast } from "sonner";
 import { GitHubLink } from "./github-link";
 import { VersionReleaseModal } from "./version-release-modal";
@@ -39,10 +39,10 @@ export function registerBuiltinApplicationActions() {
                         ctx.scope.signal.throwIfAborted();
                         useThemeStore.getState().setTheme(next);
                     }} className={applicationActionClassName} style={style} aria-label={themeTitle} title={themeTitle} /> },
+                    { id: "builtin:version", type: "content", title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
                     ...(creativeStudio ? [
                         { id: "studio:logout", type: "action" as const, title: "退出登录", icon: <LogOut className="size-4" />, run: logout },
                     ] : [
-                        { id: "builtin:version", type: "content" as const, title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
                         { id: "builtin:github", type: "content" as const, title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
                     ]),
                     ...items,
@@ -57,14 +57,17 @@ export function registerBuiltinApplicationActions() {
 }
 
 async function logout() {
+    if (studioSigningOut) return;
+    setStudioSigningOut(true);
     try {
         await studioRequest("/logout", { method: "POST" });
     } catch (error) {
+        setStudioSigningOut(false);
         toast.error(error instanceof Error ? error.message : "退出失败，请重试");
         return;
     }
     const changes = new BroadcastChannel(studioSessionChanges);
-    changes.postMessage("session-changed");
+    changes.postMessage("signed-out");
     changes.close();
     await closeWorkspaceBinding().finally(() => location.assign("/?login=logout"));
 }

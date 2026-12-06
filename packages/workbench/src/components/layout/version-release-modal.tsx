@@ -2,6 +2,7 @@ import { useCallback, useRef, type CSSProperties } from "react";
 import { Dialog } from "radix-ui";
 import { X } from "lucide-react";
 
+import { creativeStudio } from "@workbench/services/creative-studio";
 import { useVersionCheck } from "@workbench/hooks/use-version-check";
 import { APP_VERSION } from "@workbench/constant/env";
 import "./version-release-modal.css";
@@ -52,12 +53,12 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
                         <X aria-hidden className="size-5" />
                     </Dialog.Close>
                     <Dialog.Title className="mb-2 shrink-0 text-base font-semibold leading-6">版本更新</Dialog.Title>
-                    <div className="mb-5 grid grid-cols-2 gap-3">
+                    <div className={creativeStudio ? "mb-5" : "mb-5 grid grid-cols-2 gap-3"}>
                         <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
                             <div className="text-xs text-stone-500 dark:text-stone-400">当前版本</div>
                             <div className="mt-1 text-base font-semibold text-stone-950 dark:text-stone-100">{APP_VERSION}</div>
                         </div>
-                        <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                        {!creativeStudio && <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
                             <div className="flex items-center justify-between gap-3">
                                 <div className="text-xs text-stone-500 dark:text-stone-400">最新版本</div>
                                 <button type="button" onClick={() => void checkLatestRelease(true)}
@@ -66,7 +67,7 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
                                 </button>
                             </div>
                             <div className="mt-1 text-base font-semibold text-stone-950 dark:text-stone-100">{latestVersion}</div>
-                        </div>
+                        </div>}
                     </div>
                     <div ref={restoreScroll} role="region" aria-label="版本记录" tabIndex={0} onScroll={(event) => { scrollTop.current = event.currentTarget.scrollTop; }} className="min-h-0 max-h-[56vh] overflow-y-auto pr-2">
                         <ol className="release-timeline">
@@ -77,7 +78,7 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
                                         <span className="text-sm font-semibold text-stone-950 dark:text-stone-100">{release.version === "Unreleased" ? "未发布" : release.version}</span>
                                         <span className="text-xs text-stone-500 dark:text-stone-400">{release.date}</span>
                                         <div className="flex min-w-0 items-center gap-1.5">
-                                            {release.version === latestVersion ? <span className="release-tag" data-tone="green">最新</span> : null}
+                                            {!creativeStudio && release.version === latestVersion ? <span className="release-tag" data-tone="green">最新</span> : null}
                                             {release.version === APP_VERSION ? <span className="release-tag">当前</span> : null}
                                         </div>
                                     </div>

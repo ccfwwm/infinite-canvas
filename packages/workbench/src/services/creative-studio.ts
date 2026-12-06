@@ -8,6 +8,11 @@ export const studioSessionChanges = "creative-studio-session";
 
 type StudioSession = { user_id: string; email: string; provider: string };
 export let studioSession: StudioSession | undefined;
+export let studioSigningOut = false;
+
+export function setStudioSigningOut(value: boolean) {
+    studioSigningOut = value;
+}
 
 export function setStudioSession(session: StudioSession) {
     studioSession = session;
@@ -37,7 +42,7 @@ export async function studioRequest<T>(path: string, options?: RequestInit): Pro
     const response = await fetch("/api/studio" + path, { ...options, headers, cache: "no-store" });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-        if (response.status === 401 && studioSession) window.location.reload();
+        if (response.status === 401 && studioSession && !studioSigningOut) window.location.reload();
         throw new Error(data?.error?.message || "词元互联暂时不可用");
     }
     return data as T;
