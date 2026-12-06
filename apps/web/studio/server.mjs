@@ -83,14 +83,19 @@ async function control(path, { grant, signal, method = "GET", body, user } = {})
     const response = await upstream("/api/v1/creative-studio" + path, { method, headers, body: body && JSON.stringify(body) }, signal);
     if (response.status === 204) return null;
     const value = await response.json().catch(() => null);
+    if (response.status === 409 && !value) throw new StudioError(409, "创意坊账号已切换", "account_changed");
     if (!response.ok) throw new StudioError(response.status, value?.message);
+    if (path.endsWith("/models")) {
+        return { data: value.data, platform: response.headers.get("X-Creative-Studio-Group-Platform") };
+    }
     return value.data;
 }
 
 class StudioError extends Error {
-    constructor(status, message = "词元互联暂时无法处理请求") {
+    constructor(status, message = "词元互联暂时无法处理请求", code) {
         super(message);
         this.status = status;
+        this.code = code;
     }
 }
 
@@ -118,22 +123,52 @@ async function sendUpstream(res, response, signal) {
     else res.end();
 }
 
-async function modelsFor(key, group, signal) {
-    const upstreamModels = await upstream("/v1/models", { headers: gatewayHeaders(key, {}) }, signal);
-    if (!upstreamModels.ok) throw new StudioError(upstreamModels.status, "无法读取分组模型，请在词元互联检查分组和密钥");
-    const body = await upstreamModels.json();
-    const available = new Set((body.data ?? []).map(({ id }) => id));
-    return (catalog[group] ?? []).filter(({ name }) => available.has(name));
+function modelProtocol(name, platform, media, configured) {
+    if (configured) return configured;
+    const model = name.toLowerCase();
+    if (media?.media_type === "image" && media.operations.includes("image") ||
+        /^gpt-image-[\w.-]+$/.test(model) && platform === "openai") {
+        const endpoints = ["v1/images/generations"];
+        if (!media || media.operations.includes("image_edit")) endpoints.push("v1/images/edits");
+        return { capability: "image", scriptId: "openai-image", endpoints };
+    }
+    if (media?.media_type === "video" && media.operations.includes("video")) {
+        return { capability: "video", scriptId: "openai-video", endpoints: ["v1/videos"] };
+    }
+    if (media || /embed|rerank|moderation|tts|audio|transcri|whisper|image|sora/.test(model)) return null;
+    if ((platform === "anthropic" || platform === "composite") && /^claude[-.]/.test(model)) {
+        return { capability: "text", scriptId: "anthropic-text", endpoints: ["v1/messages"] };
+    }
+    if ((platform === "openai" || platform === "composite") && /^(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/.test(model)) {
+        return { capability: "text", scriptId: "openai-text", endpoints: ["v1/responses"] };
+    }
+    if (["openai", "composite", "grok"].includes(platform) && /^(?:deepseek[-.]|gpt-4(?:[o.-]|$)|grok[-.]|qwen[-.]|kimi[-.]|glm[-.]|doubao[-.]|gemini[-.])/.test(model)) {
+        return { capability: "text", scriptId: "openai-chat-text", endpoints: ["v1/chat/completions"] };
+    }
+    return null;
 }
 
-function modelPrices(group, models, plaza) {
-    const quotes = plaza?.groups?.find(({ id }) => String(id) === group)?.models ?? [];
-    return models.map(({ name, capability, scriptId }) => {
-        const quote = quotes.find((model) => model.name === name);
+async function modelsFor(group, options, priced) {
+    const [listing, plaza] = await Promise.all([
+        control(`/groups/${group}/models`, options),
+        control("/pricing", options).catch(() => null),
+    ]);
+    const details = plaza?.groups?.find(({ id }) => String(id) === group);
+    const quotes = new Map(details?.models?.map((model) => [model.name, model]));
+    const media = new Map(details?.media_models?.map((model) => [model.model, model]));
+    const configured = new Map((catalog[group] ?? []).map((model) => [model.name, model]));
+    const names = new Set(listing.data.map(({ id }) => id).filter((id) => typeof id === "string" && id));
+    return [...names].map((name) => {
+        const protocol = modelProtocol(name, listing.platform, media.get(name), configured.get(name));
+        const quote = quotes.get(name);
         const pricing = quote?.pricing && /^[A-Z]{3}$/.test(quote.sale_currency)
             ? { ...quote.pricing, currency: quote.sale_currency, unit: quote.billing_unit }
             : null;
-        return { name, capability, scriptId, pricing };
+        if (priced) return {
+            name, capability: protocol?.capability ?? media.get(name)?.media_type ?? null,
+            scriptId: protocol?.scriptId, pricing,
+        };
+        return { name, protocol };
     });
 }
 
@@ -166,11 +201,25 @@ async function serve(req, res, signal) {
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
 
+    if (method === "GET" && url.pathname === "/api/studio/embed") {
+        const state = randomBytes(32).toString("base64url");
+        const pending = encodeURIComponent(JSON.stringify([state, safeReturn(url.searchParams.get("return"))]));
+        res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${state}'; frame-ancestors ${provider}`,
+            "Set-Cookie": sessionCookie(stateCookie, pending),
+        });
+        res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>词元创意坊</title><p role="status">正在连接词元创意坊…</p><script nonce="${state}">window.parent.postMessage({type:"creative-studio:authorize",state:"${state}"},${JSON.stringify(provider)})</script></html>`);
+        return;
+    }
     if (method === "GET" && url.pathname === "/api/studio/login") {
         const next = safeReturn(url.searchParams.get("return"));
         const state = randomBytes(32).toString("base64url");
         const pending = encodeURIComponent(JSON.stringify([state, next]));
-        return redirect(res, provider + "/creative-studio?state=" + state, sessionCookie(stateCookie, pending));
+        const launch = new URL("/creative-studio", provider);
+        launch.searchParams.set("state", state);
+        if (url.searchParams.get("switch") === "1") launch.searchParams.set("switch_account", "1");
+        return redirect(res, launch.href, sessionCookie(stateCookie, pending));
     }
     if (method === "POST" && url.pathname === "/api/studio/callback") {
         if (req.headers.origin !== provider || !cookie[stateCookie] || !req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
@@ -190,7 +239,11 @@ async function serve(req, res, signal) {
             if (error instanceof StudioError && [400, 401, 410].includes(error.status)) return redirect(res, "/?login=expired", sessionCookie(stateCookie, "", true));
             throw error;
         }
-        if (grant && tokenPattern.test(grant)) await control("/logout", { grant, signal, method });
+        if (grant && tokenPattern.test(grant)) {
+            await control("/logout", { grant, signal, method }).catch((error) => {
+                if (error.status !== 401) throw error;
+            });
+        }
         return redirect(res, safeReturn(next), [sessionCookie(grantCookie, exchange.grant), sessionCookie(stateCookie, "", true)]);
     }
     if (method === "POST" && req.headers.origin !== origin) throw new StudioError(403, "请求来源无效");
@@ -201,15 +254,20 @@ async function serve(req, res, signal) {
         return json(res, 200, { ...await control("/session", options), provider });
     }
     if (method === "POST" && url.pathname === "/api/studio/logout") {
-        await control("/logout", { ...options, method });
+        await control("/logout", { ...options, method }).catch((error) => {
+            if (error.status !== 401) throw error;
+        });
         res.setHeader("Set-Cookie", sessionCookie(grantCookie, "", true));
         res.writeHead(204).end();
         return;
     }
+    if (method === "GET" && url.pathname === "/api/studio/account") {
+        return json(res, 200, await control("/account", options));
+    }
     if (method === "GET" && url.pathname === "/api/studio/groups") {
         const [groups, rates] = await Promise.all([control("/groups", options), control("/rates", options)]);
-        return json(res, 200, groups.filter(({ id }) => Object.hasOwn(catalog, id)).map((group) => ({
-            id: String(group.id), name: group.name, rate: rates?.[group.id] ?? group.rate_multiplier,
+        return json(res, 200, groups.map((group) => ({
+            id: String(group.id), name: group.name, platform: group.platform, rate: rates?.[group.id] ?? group.rate_multiplier,
             imageRate: group.image_rate_independent ? group.image_rate_multiplier : null,
             videoRate: group.video_rate_independent ? group.video_rate_multiplier : null,
             subscription: group.subscription_type === "subscription", peak: group.peak_rate_enabled ? {
@@ -218,32 +276,33 @@ async function serve(req, res, signal) {
         })));
     }
     const target = url.pathname.match(/^\/api\/studio\/users\/(\d+)\/groups\/(\d+)\/(.+)$/);
-    if (!target || !Object.hasOwn(catalog, target[2])) throw new StudioError(404, "分组或接口当前未开放");
+    if (!target) throw new StudioError(404, "分组或接口当前未开放");
     const [, user, group, endpoint] = target;
     const connecting = method === "POST" && endpoint === "connect";
-    const listing = method === "POST" && endpoint === "models";
+    const listing = method === "GET" && endpoint === "models";
     const task = method === "GET" && endpoint.match(/^v1\/videos\/(?:generations\/)?[\w-]+(?:\/content)?$/);
     if (!connecting && !listing && !task && (method !== "POST" || !actions.has(endpoint))) throw new StudioError(404, "接口当前未开放");
-    if (task && !catalog[group].some(({ capability }) => capability === "video")) throw new StudioError(404, "此分组未开放视频");
+    const groupOptions = { ...options, user };
     const keyRequest = () => control(`/groups/${group}/key?create=${Number(connecting)}`, { ...options, user, method: "POST" });
-    if (connecting || listing) {
-        const [{ key }, plaza] = await Promise.all([
-            keyRequest(),
-            control("/pricing", { ...options, user }).catch(() => null),
-        ]);
-        return json(res, 200, modelPrices(group, await modelsFor(key, group, signal), plaza));
+    if (listing) return json(res, 200, await modelsFor(group, groupOptions, true));
+    if (connecting) {
+        const available = await modelsFor(group, groupOptions, true);
+        if (!available.some(({ scriptId }) => scriptId)) throw new StudioError(422, "此分组暂无可用于创作的模型");
+        await keyRequest();
+        return json(res, 200, available);
     }
-    const { key } = await keyRequest();
-    const headers = gatewayHeaders(key, req.headers);
     let body;
     if (!task) {
         const [model, input] = await modelBody(req, signal);
-        if (!catalog[group].some((entry) => entry.name === model && entry.endpoints.includes(endpoint))) {
+        const available = await modelsFor(group, groupOptions, false);
+        if (!available.find(({ name }) => name === model)?.protocol?.endpoints.includes(endpoint)) {
             throw new StudioError(422, "此模型在当前分组未开放该调用方式");
         }
         body = input;
-        if (body instanceof FormData) headers.delete("content-type");
     }
+    const { key } = await keyRequest();
+    const headers = gatewayHeaders(key, req.headers);
+    if (body instanceof FormData) headers.delete("content-type");
     const response = await upstream("/" + endpoint, { method, headers, body }, signal);
     if (!response.ok && [401, 402, 403, 429].includes(response.status)) {
         const data = await response.json().catch(() => null);
@@ -260,8 +319,7 @@ const server = createServer((req, res) => {
     serve(req, res, abort.signal).catch((error) => {
         if (abort.signal.aborted || res.headersSent) return res.destroy();
         const status = error instanceof StudioError ? error.status : 502;
-        if (status === 401) res.setHeader("Set-Cookie", sessionCookie(grantCookie, "", true));
-        json(res, status, { error: { message: error instanceof StudioError ? error.message : "词元互联服务暂时不可用" } });
+        json(res, status, { error: { message: error instanceof StudioError ? error.message : "词元互联服务暂时不可用", code: error.code } });
     });
 });
 server.listen(process.env.PORT || 3107, "0.0.0.0");

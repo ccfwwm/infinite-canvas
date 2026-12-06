@@ -26,9 +26,14 @@ export async function startBrowser() {
     const { createBrowserChannels } = await import("../services/channels/browser");
     initializeChannels(creativeStudio ? createStudioChannels() : createBrowserChannels());
     if (creativeStudio) await restoreStudioGroups();
-    const { loadChannelConfig } = await import("../stores/use-config-store");
+    const { loadChannelConfig, useConfigStore, getModelConfigIssue } = await import("../stores/use-config-store");
     await loadChannelConfig();
     initializeModels(createBrowserModels());
+    if (creativeStudio) {
+        const { config, openConfigDialog } = useConfigStore.getState();
+        const configured = [config.imageModel, config.textModel, config.videoModel, config.audioModel].some((model) => model && !getModelConfigIssue(config, model));
+        if (!configured) openConfigDialog();
+    }
     const { createBrowserPlugins } = await import("../services/plugins/browser");
     initializePlugins(createBrowserPlugins());
 }

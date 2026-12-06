@@ -12,11 +12,12 @@
             .studio-login-card h1{font-size:clamp(36px,7vw,62px);letter-spacing:-.06em;margin:10px 0;line-height:1.1}
             .studio-login-card p{margin:0 0 28px;color:#4d535e}
             .studio-login-card a{display:inline-block;background:#1844d4;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px}
+            .studio-login-card a.studio-switch{background:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
             .dark .studio-login{background:#1d1d28;color:#fcf9f5}.dark .studio-login-card p{color:#ccc9d7}
         </style>
         <script>
             try {
-                var s = JSON.parse(localStorage.getItem("infinite-canvas:theme_store") || "{}");
+                var s = JSON.parse((document.title === "词元创意坊" ? null : localStorage.getItem("infinite-canvas:theme_store")) || "{}");
                 var t = s.state && s.state.theme === "light" ? "light" : "dark";
                 document.documentElement.classList.toggle("dark", t === "dark");
                 document.documentElement.style.colorScheme = t;

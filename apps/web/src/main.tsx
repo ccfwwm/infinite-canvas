@@ -1,25 +1,26 @@
-import { creativeStudio, setStudioSession, studioSessionChanges, studioSignedOut, studioSigningOut } from "@infinite-canvas/workbench/services/creative-studio";
+import { creativeStudio, setStudioSession, studioAccountChanged, studioSessionChanges, studioSessionExpired, studioSignedOut, studioSigningOut } from "@infinite-canvas/workbench/services/creative-studio";
 
 async function start() {
     if (creativeStudio) {
         const { renderStudioLogin } = await import("./studio-login");
         const readSession = () => fetch("/api/studio/session", { cache: "no-store" });
         const response = await readSession().catch(() => null);
-        if (!response?.ok) {
-            const { pathname, search } = location;
-            if (response?.status === 401 && !new URLSearchParams(search).has("login")) {
-                location.replace("/api/studio/login?return=" + encodeURIComponent(pathname + search));
-                return;
-            }
-            return renderStudioLogin(response?.status !== 401);
-        }
+        if (!response?.ok) return renderStudioLogin(response?.status !== 401);
         const session = await response.json();
         setStudioSession(session);
         const { setBrowserWorkspace } = await import("@infinite-canvas/workbench/startup/browser-workspace");
         setBrowserWorkspace(session.user_id);
         const changes = new BroadcastChannel(studioSessionChanges);
+        changes.postMessage("session-changed");
         const { startBrowser, closeBrowserWorkspace } = await import("@infinite-canvas/workbench/startup/browser");
         await startBrowser();
+        const checked = await readSession().catch(() => null);
+        if (checked?.status === 401 || (checked?.ok && (await checked.json()).user_id !== session.user_id)) {
+            changes.close();
+            await closeBrowserWorkspace();
+            location.replace(location.href);
+            return;
+        }
         const { unmountWorkbench } = await import("./bootstrap");
         let leaving = false;
         const leave = (url: string) => {
@@ -32,11 +33,12 @@ async function start() {
                 void closeBrowserWorkspace().catch(console.error).finally(() => location.replace(url));
             }, 0);
         };
-        window.addEventListener(studioSignedOut, () => leave("/?login=logout"), { once: true });
-        window.addEventListener("creative-studio:session-expired", () => leave(exitUrl("expired")), { once: true });
-        changes.postMessage("session-changed");
+        window.addEventListener(studioSignedOut, () => leave(exitUrl("logout")), { once: true });
+        window.addEventListener(studioSessionExpired, () => leave(exitUrl("expired")), { once: true });
+        window.addEventListener(studioAccountChanged, () => leave(location.href), { once: true });
         changes.addEventListener("message", ({ data }) => void verifySession(data === "signed-out"));
         window.addEventListener("focus", () => void verifySession());
+        window.addEventListener("pageshow", (event) => { if (event.persisted) void verifySession(); });
         function exitUrl(reason: string) {
             const next = new URL(location.href);
             next.searchParams.set("login", reason);
