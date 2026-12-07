@@ -17,6 +17,7 @@ const audioData = "data:audio/wav;base64,AA==";
 const imageBlob = new Blob(["image"], { type: "image/png" });
 const videoBlob = new Blob(["video"], { type: "video/mp4" });
 const audioBlob = new Blob(["audio"], { type: "audio/mpeg" });
+const imageArtifactBlob = new Blob(["image-result"], { type: "image/png" });
 const bearer = { Authorization: "Bearer test-key" };
 const google = { "x-goog-api-key": "test-key" };
 const messages = [
@@ -99,11 +100,17 @@ async function checkCase(script: CallScript, sample: Case) {
                     for (const event of events) onEvent(event);
                 },
                 onDelta: (text: string) => deltas.push(text),
+                poll: async (request: () => Promise<unknown>, extract: (value: unknown) => unknown) => {
+                    const result = extract(await request());
+                    if (result === false || result === null || result === undefined) throw new Error("测试任务仍在处理中");
+                    return result;
+                },
                 toBlob: async (source: string) => {
                     assert.ok([imageUrl, lastImageUrl, videoUrl, audioUrl].includes(source), "未知参考素材");
                     return source === videoUrl ? videoBlob : source === audioUrl ? audioBlob : imageBlob;
                 },
-                toDataUrl: async (source: string) => {
+                toDataUrl: async (source: string | Blob) => {
+                    if (source instanceof Blob) return imageData;
                     assert.ok([imageUrl, lastImageUrl, imageData, "blob:image", "blob:video", "blob:audio"].includes(source), "未知素材输入");
                     return source === "blob:video" ? videoData : source === "blob:audio" ? audioData : imageData;
                 },
@@ -145,6 +152,74 @@ async function checkCase(script: CallScript, sample: Case) {
 }
 
 const fixtures: Fixture[] = [
+    {
+        id: "studio-async-image",
+        cases: [{
+            name: "媒体分组图片任务提交、查询并下载结果",
+            steps: [
+                {
+                    method: "post", url: root + "/v1/images/generations", headers: bearer,
+                    data: { model: "test-model", prompt: "测试提示词", n: 1 },
+                    response: { id: "mt_image", status: "queued" },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_image", headers: bearer,
+                    response: { id: "mt_image", status: "completed", data: [{ type: "image", available: true, content_url: "/v1/tasks/mt_image/artifacts/0/content" }] },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_image/artifacts/0/content", headers: bearer,
+                    responseType: "blob", response: imageArtifactBlob,
+                },
+            ],
+            result: [imageData],
+        }, {
+            name: "媒体分组参考图编辑以多部分表单提交",
+            input: { images: [imageUrl] },
+            steps: [
+                {
+                    method: "post", url: root + "/v1/images/edits", headers: bearer,
+                    data: [
+                        ["model", "test-model"],
+                        ["prompt", "测试提示词"],
+                        ["n", "1"],
+                        ["images", { name: "reference.png", type: "image/png", text: "image" }],
+                    ],
+                    response: { id: "mt_edit", status: "queued" },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_edit", headers: bearer,
+                    response: { id: "mt_edit", status: "completed", data: [{ type: "image", available: true, content_url: "/v1/tasks/mt_edit/artifacts/0/content" }] },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_edit/artifacts/0/content", headers: bearer,
+                    responseType: "blob", response: imageArtifactBlob,
+                },
+            ],
+            result: [imageData],
+        }],
+    },
+    {
+        id: "studio-async-audio",
+        cases: [{
+            name: "媒体分组音频任务提交、查询并下载结果",
+            steps: [
+                {
+                    method: "post", url: root + "/v1/audio/generations", headers: bearer,
+                    data: { model: "test-model", prompt: "测试提示词", async: true, audio_format: "mp3" },
+                    response: { id: "mt_audio", status: "queued" },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_audio", headers: bearer,
+                    response: { id: "mt_audio", status: "completed", data: [{ type: "audio", available: true, content_url: "/v1/tasks/mt_audio/artifacts/0/content" }] },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_audio/artifacts/0/content", headers: bearer,
+                    responseType: "blob", response: audioBlob,
+                },
+            ],
+            result: audioBlob,
+        }],
+    },
     {
         id: "grok-image",
         cases: [
@@ -710,6 +785,22 @@ for (const video of videoFixtures) {
     });
 }
 
+fixtures.find((fixture) => fixture.id === "openai-video")!.cases.push({
+    name: "媒体分组视频任务通过私有任务内容端点读取成品",
+    input: { taskId: "mt_video" },
+    steps: [
+        {
+            method: "get", url: root + "/v1/tasks/mt_video", headers: bearer,
+            response: { id: "mt_video", status: "completed", data: [{ type: "video", available: true, content_url: "/v1/tasks/mt_video/artifacts/0/content" }] },
+        },
+        {
+            method: "get", url: root + "/v1/tasks/mt_video/artifacts/0/content", headers: bearer,
+            responseType: "blob", response: videoBlob,
+        },
+    ],
+    result: { status: "completed", result: videoBlob },
+});
+
 const wan = fixtures.find((fixture) => fixture.id === "wan-video")!;
 const wanModes = [
     {
@@ -910,12 +1001,12 @@ for (const fixture of fixtures) {
             error: /模拟请求失败/,
             deltas: undefined,
         }));
-        if (script.capability === "image" || script.capability === "text" || fixture.id === "openai-chat-audio") {
+        if (script.capability === "image" || script.capability === "text" || fixture.id === "openai-chat-audio" || fixture.id === "studio-async-audio") {
             const error = { error: { message: "模拟服务错误" } };
             await context.test("业务错误响应被拒绝", () => checkCase(script, {
                 ...create,
                 steps: [{ ...create.steps[0], response: script.capability === "text" ? [error] : error }],
-                error: /request failed/,
+                error: fixture.id.startsWith("studio-async-") ? /模拟服务错误/ : /request failed/,
                 deltas: undefined,
             }));
         }

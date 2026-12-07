@@ -19,6 +19,11 @@ const preferences: ModelPreference[] = [
     { capability: "video", key: "videoModel", title: "视频创作", Icon: Video },
     { capability: "audio", key: "audioModel", title: "音频创作", Icon: AudioLines },
 ];
+const groupsForCapability = (groups: StudioGroup[], capability: ModelCapability) => {
+    if (capability === "text") return groups;
+    if (capability === "image") return groups.filter(({ name, platform }) => name.startsWith("生图分组") || platform === "imagevideo");
+    return groups.filter(({ platform }) => platform === "imagevideo");
+};
 const selectClass = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60";
 const studioCatalogKey = () => ["studio-catalog", studioSession!.user_id];
 
@@ -50,7 +55,7 @@ export function ConfigStudioGroups({ signal }: { signal: AbortSignal }) {
             ? <p className="text-sm text-muted-foreground">当前账号暂无可用分组。<a className="ml-2 underline underline-offset-4" href={studioSession!.provider + "/keys"} target="_blank" rel="noreferrer">在词元互联查看</a></p>
             : <>
                 <div className="grid gap-3 md:grid-cols-2">
-                    {preferences.map((preference) => <ModelPreferenceCard key={preference.key} preference={preference} groups={groups.data} signal={signal} />)}
+                    {preferences.map((preference) => <ModelPreferenceCard key={preference.key} preference={preference} groups={groupsForCapability(groups.data, preference.capability)} signal={signal} />)}
                 </div>
                 <GroupCatalog groups={groups.data} />
             </>)}

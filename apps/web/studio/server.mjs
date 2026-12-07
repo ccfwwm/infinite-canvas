@@ -19,6 +19,9 @@ const actions = new Map([
     ["v1/messages", "text"],
     ["v1/images/generations", "image"],
     ["v1/images/edits", "image"],
+    ["v1beta/models/:model:generateContent", "image"],
+    ["v1beta/models/:model:streamGenerateContent", "text"],
+    ["v1/audio/generations", "audio"],
     ["v1/videos", "video"],
     ["v1/videos/generations", "video"],
     ["v1/audio/speech", "audio"],
@@ -124,8 +127,32 @@ async function sendUpstream(res, response, signal) {
 }
 
 function modelProtocol(name, platform, media, configured) {
+    if (platform === "imagevideo" && media) {
+        const operations = new Set(media.operations ?? []);
+        if (media.media_type === "image" && operations.has("image")) {
+            const endpoints = ["v1/images/generations"];
+            if (operations.has("image_edit")) endpoints.push("v1/images/edits");
+            return { capability: "image", scriptId: "studio-async-image", endpoints };
+        }
+        if (media.media_type === "video" && operations.has("video")) {
+            return { capability: "video", scriptId: "openai-video", endpoints: ["v1/videos"] };
+        }
+        if (media.media_type === "audio" && operations.has("audio")) {
+            return { capability: "audio", scriptId: "studio-async-audio", endpoints: ["v1/audio/generations"] };
+        }
+        return null;
+    }
     if (configured) return configured;
     const model = name.toLowerCase();
+    if (platform === "gemini") {
+        if (media?.media_type === "image" && media.operations.includes("image") || /^(?:gemini.*(?:image|nano-banana)|imagen)/.test(model)) {
+            return { capability: "image", scriptId: "gemini-image", endpoints: ["v1beta/models/:model:generateContent"] };
+        }
+        if (!media && /^gemini[-.]/.test(model)) {
+            return { capability: "text", scriptId: "gemini-text", endpoints: ["v1beta/models/:model:streamGenerateContent"] };
+        }
+        if (media) return null;
+    }
     if (media?.media_type === "image" && media.operations.includes("image") ||
         /^gpt-image-[\w.-]+$/.test(model) && platform === "openai") {
         const endpoints = ["v1/images/generations"];
@@ -139,10 +166,10 @@ function modelProtocol(name, platform, media, configured) {
     if ((platform === "anthropic" || platform === "composite") && /^claude[-.]/.test(model)) {
         return { capability: "text", scriptId: "anthropic-text", endpoints: ["v1/messages"] };
     }
-    if ((platform === "openai" || platform === "composite") && /^(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/.test(model)) {
+    if (["openai", "composite", "imagevideo"].includes(platform) && /^(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/.test(model)) {
         return { capability: "text", scriptId: "openai-text", endpoints: ["v1/responses"] };
     }
-    if (["openai", "composite", "grok"].includes(platform) && /^(?:deepseek[-.]|gpt-4(?:[o.-]|$)|grok[-.]|qwen[-.]|kimi[-.]|glm[-.]|doubao[-.]|gemini[-.])/.test(model)) {
+    if (["openai", "composite", "grok", "imagevideo", "deepseek"].includes(platform) && /^(?:deepseek[-.]|gpt-4(?:[o.-]|$)|grok[-.]|qwen[-.]|kimi[-.]|glm[-.]|doubao[-.]|gemini[-.])/.test(model)) {
         return { capability: "text", scriptId: "openai-chat-text", endpoints: ["v1/chat/completions"] };
     }
     return null;
@@ -172,7 +199,7 @@ async function modelsFor(group, options, priced) {
     });
 }
 
-async function modelBody(req, signal) {
+async function modelBody(req, signal, pathModel) {
     const contentType = req.headers["content-type"] || "";
     const input = new Request(origin, { method: "POST", headers: { "content-type": contentType }, body: Readable.toWeb(req), duplex: "half", signal });
     try {
@@ -184,7 +211,7 @@ async function modelBody(req, signal) {
         }
         if (contentType.startsWith("application/json")) {
             const body = await input.json();
-            return [body.model, JSON.stringify(body)];
+            return [body.model || pathModel, JSON.stringify(body)];
         }
     } catch {
         signal.throwIfAborted();
@@ -280,8 +307,19 @@ async function serve(req, res, signal) {
     const [, user, group, endpoint] = target;
     const connecting = method === "POST" && endpoint === "connect";
     const listing = method === "GET" && endpoint === "models";
-    const task = method === "GET" && endpoint.match(/^v1\/videos\/(?:generations\/)?[\w-]+(?:\/content)?$/);
-    if (!connecting && !listing && !task && (method !== "POST" || !actions.has(endpoint))) throw new StudioError(404, "接口当前未开放");
+    const task = method === "GET" && /^(?:v1\/(?:videos\/(?:generations\/)?[\w-]+(?:\/content)?|tasks\/[\w-]+(?:\/artifacts\/[\w-]+\/content)?|images\/tasks\/[\w-]+))$/.test(endpoint);
+    const geminiRequest = method === "POST" && endpoint.match(/^v1beta\/models\/([^:/]+):(generateContent|streamGenerateContent)$/);
+    let query = "";
+    if (geminiRequest && url.searchParams.size) {
+        if (geminiRequest[2] !== "streamGenerateContent" || url.searchParams.size !== 1 || url.searchParams.get("alt") !== "sse") {
+            throw new StudioError(400, "Gemini 请求参数无效");
+        }
+        query = "?alt=sse";
+    }
+    const supported = connecting || listing || task || method === "POST" && (actions.has(endpoint) || Boolean(geminiRequest));
+    if (!supported) {
+        throw new StudioError(404, "接口当前未开放");
+    }
     const groupOptions = { ...options, user };
     const keyRequest = () => control(`/groups/${group}/key?create=${Number(connecting)}`, { ...options, user, method: "POST" });
     if (listing) return json(res, 200, await modelsFor(group, groupOptions, true));
@@ -293,9 +331,10 @@ async function serve(req, res, signal) {
     }
     let body;
     if (!task) {
-        const [model, input] = await modelBody(req, signal);
+        const [model, input] = await modelBody(req, signal, geminiRequest?.[1]);
         const available = await modelsFor(group, groupOptions, false);
-        if (!available.find(({ name }) => name === model)?.protocol?.endpoints.includes(endpoint)) {
+        const protocolEndpoint = geminiRequest ? `v1beta/models/:model:${geminiRequest[2]}` : endpoint;
+        if (!available.find(({ name }) => name === model)?.protocol?.endpoints.includes(protocolEndpoint)) {
             throw new StudioError(422, "此模型在当前分组未开放该调用方式");
         }
         body = input;
@@ -303,7 +342,7 @@ async function serve(req, res, signal) {
     const { key } = await keyRequest();
     const headers = gatewayHeaders(key, req.headers);
     if (body instanceof FormData) headers.delete("content-type");
-    const response = await upstream("/" + endpoint, { method, headers, body }, signal);
+    const response = await upstream("/" + endpoint + query, { method, headers, body }, signal);
     if (!response.ok && [401, 402, 403, 429].includes(response.status)) {
         const data = await response.json().catch(() => null);
         const explanation = data?.error?.message ?? data?.message;
