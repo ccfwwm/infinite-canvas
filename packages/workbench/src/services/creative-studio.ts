@@ -56,6 +56,12 @@ export type StudioGroup = {
     peak: { start: string; end: string; rate: number } | null;
 };
 
+export function studioGroupSupports(group: StudioGroup, capability: ModelCapability) {
+    if (capability === "text") return true;
+    if (group.platform === "imagevideo") return true;
+    return capability === "image" && group.name.startsWith("生图分组");
+}
+
 export type StudioModel = {
     name: string;
     capability: ModelCapability | null;
@@ -92,7 +98,7 @@ async function loadStudioGroup(group: StudioGroup, signal?: AbortSignal, connect
         : await fetchStudioModels(group.id, signal);
     signal?.throwIfAborted();
     const usable = models.flatMap(({ name, capability, scriptId }): ChannelModel[] =>
-        capability && scriptId ? [{ name, capability, scriptId }] : []);
+        capability && scriptId && studioGroupSupports(group, capability) ? [{ name, capability, scriptId }] : []);
     connectedGroups.set(group.id, {
         id: group.id,
         name: group.name,

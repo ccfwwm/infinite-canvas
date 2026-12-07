@@ -5,7 +5,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { ModelCapability } from "@infinite-canvas/shared/models";
 import { decodeGroupModel, encodeGroupModel, loadChannelConfig, useConfigStore } from "@workbench/stores/use-config-store";
 import { modelCapabilityLabels } from "@workbench/constant/labels";
-import { connectStudioGroup, fetchStudioGroups, fetchStudioModels, studioSession, type StudioGroup, type StudioModel } from "@workbench/services/creative-studio";
+import { connectStudioGroup, fetchStudioGroups, fetchStudioModels, studioGroupSupports, studioSession, type StudioGroup, type StudioModel } from "@workbench/services/creative-studio";
 
 type ModelPreference = {
     capability: ModelCapability;
@@ -19,11 +19,6 @@ const preferences: ModelPreference[] = [
     { capability: "video", key: "videoModel", title: "视频创作", Icon: Video },
     { capability: "audio", key: "audioModel", title: "音频创作", Icon: AudioLines },
 ];
-const groupsForCapability = (groups: StudioGroup[], capability: ModelCapability) => {
-    if (capability === "text") return groups;
-    if (capability === "image") return groups.filter(({ name, platform }) => name.startsWith("生图分组") || platform === "imagevideo");
-    return groups.filter(({ platform }) => platform === "imagevideo");
-};
 const selectClass = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60";
 const studioCatalogKey = () => ["studio-catalog", studioSession!.user_id];
 
@@ -55,7 +50,7 @@ export function ConfigStudioGroups({ signal }: { signal: AbortSignal }) {
             ? <p className="text-sm text-muted-foreground">当前账号暂无可用分组。<a className="ml-2 underline underline-offset-4" href={studioSession!.provider + "/keys"} target="_blank" rel="noreferrer">在词元互联查看</a></p>
             : <>
                 <div className="grid gap-3 md:grid-cols-2">
-                    {preferences.map((preference) => <ModelPreferenceCard key={preference.key} preference={preference} groups={groupsForCapability(groups.data, preference.capability)} signal={signal} />)}
+                    {preferences.map((preference) => <ModelPreferenceCard key={preference.key} preference={preference} groups={groups.data.filter((group) => studioGroupSupports(group, preference.capability))} signal={signal} />)}
                 </div>
                 <GroupCatalog groups={groups.data} />
             </>)}
@@ -107,7 +102,9 @@ function ModelPreferenceCard({ preference, groups, signal }: { preference: Model
             setError("");
         }}>
             <option value="">选择分组</option>
-            {groups.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            {groups.map((option) => <option key={option.id} value={option.id}>
+                {option.name}{capability === "text" ? "" : option.platform === "imagevideo" ? "（异步）" : "（同步）"}
+            </option>)}
         </select>
         <label className="mb-1 mt-3 block text-xs font-medium" htmlFor={id + "-model"}><span className="sr-only">{title}</span>默认模型</label>
         <select id={id + "-model"} className={selectClass} value={model?.name ?? ""} disabled={pending || !models.length} onChange={(event) => void save(event.target.value)}>

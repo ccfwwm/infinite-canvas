@@ -127,8 +127,9 @@ async function sendUpstream(res, response, signal) {
 }
 
 function modelProtocol(name, platform, media, configured) {
-    if (platform === "imagevideo" && media) {
-        const operations = new Set(media.operations ?? []);
+    if (platform === "imagevideo") {
+        if (!media) return null;
+        const operations = new Set(Array.isArray(media.operations) ? media.operations : []);
         if (media.media_type === "image" && operations.has("image")) {
             const endpoints = ["v1/images/generations"];
             if (operations.has("image_edit")) endpoints.push("v1/images/edits");
@@ -166,10 +167,10 @@ function modelProtocol(name, platform, media, configured) {
     if ((platform === "anthropic" || platform === "composite") && /^claude[-.]/.test(model)) {
         return { capability: "text", scriptId: "anthropic-text", endpoints: ["v1/messages"] };
     }
-    if (["openai", "composite", "imagevideo"].includes(platform) && /^(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/.test(model)) {
+    if (["openai", "composite"].includes(platform) && /^(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/.test(model)) {
         return { capability: "text", scriptId: "openai-text", endpoints: ["v1/responses"] };
     }
-    if (["openai", "composite", "grok", "imagevideo", "deepseek"].includes(platform) && /^(?:deepseek[-.]|gpt-4(?:[o.-]|$)|grok[-.]|qwen[-.]|kimi[-.]|glm[-.]|doubao[-.]|gemini[-.])/.test(model)) {
+    if (["openai", "composite", "grok", "deepseek"].includes(platform) && /^(?:deepseek[-.]|gpt-4(?:[o.-]|$)|grok[-.]|qwen[-.]|kimi[-.]|glm[-.]|doubao[-.]|gemini[-.])/.test(model)) {
         return { capability: "text", scriptId: "openai-chat-text", endpoints: ["v1/chat/completions"] };
     }
     return null;
@@ -203,7 +204,7 @@ async function modelBody(req, signal, pathModel) {
     const contentType = req.headers["content-type"] || "";
     const input = new Request(origin, { method: "POST", headers: { "content-type": contentType }, body: Readable.toWeb(req), duplex: "half", signal });
     try {
-        if (contentType.startsWith("multipart/form-data;")) {
+        if (!pathModel && contentType.startsWith("multipart/form-data;")) {
             const form = await input.formData();
             const models = form.getAll("model");
             if (models.length !== 1 || typeof models[0] !== "string") throw new Error("Invalid model");
@@ -211,7 +212,9 @@ async function modelBody(req, signal, pathModel) {
         }
         if (contentType.startsWith("application/json")) {
             const body = await input.json();
-            return [body.model || pathModel, JSON.stringify(body)];
+            if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid request body");
+            if (pathModel && body.model !== undefined && body.model !== pathModel) throw new Error("Conflicting models");
+            return [pathModel ?? body.model, JSON.stringify(body)];
         }
     } catch {
         signal.throwIfAborted();
@@ -307,8 +310,8 @@ async function serve(req, res, signal) {
     const [, user, group, endpoint] = target;
     const connecting = method === "POST" && endpoint === "connect";
     const listing = method === "GET" && endpoint === "models";
-    const task = method === "GET" && /^(?:v1\/(?:videos\/(?:generations\/)?[\w-]+(?:\/content)?|tasks\/[\w-]+(?:\/artifacts\/[\w-]+\/content)?|images\/tasks\/[\w-]+))$/.test(endpoint);
-    const geminiRequest = method === "POST" && endpoint.match(/^v1beta\/models\/([^:/]+):(generateContent|streamGenerateContent)$/);
+    const task = method === "GET" && /^v1\/(?:videos\/(?:generations\/)?[\w-]+(?:\/content)?|tasks\/mt_[\w-]+(?:\/artifacts\/[\w-]+\/content)?)$/.test(endpoint);
+    const geminiRequest = method === "POST" && endpoint.match(/^v1beta\/models\/([\w.-]+):(generateContent|streamGenerateContent)$/);
     let query = "";
     if (geminiRequest && url.searchParams.size) {
         if (geminiRequest[2] !== "streamGenerateContent" || url.searchParams.size !== 1 || url.searchParams.get("alt") !== "sse") {
