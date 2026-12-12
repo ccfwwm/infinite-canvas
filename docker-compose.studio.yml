@@ -8,6 +8,7 @@ services:
       - "127.0.0.1:3107:3000"
     environment:
       SUB2API_ORIGIN: ${SUB2API_ORIGIN:?Set the public Sub2API HTTPS origin}
+      SUB2API_EXTRA_EMBED_ORIGIN: ${SUB2API_EXTRA_EMBED_ORIGIN:-}
       STUDIO_CLIENT_MAX_BODY_SIZE: ${STUDIO_CLIENT_MAX_BODY_SIZE:?Match the existing public model gateway upload limit}
       STUDIO_PROXY_READ_TIMEOUT: ${STUDIO_PROXY_READ_TIMEOUT:?Match the existing public model gateway proxy timeout}
     volumes:
@@ -22,6 +23,7 @@ services:
     environment:
       CREATIVE_STUDIO_ORIGIN: ${CREATIVE_STUDIO_ORIGIN:?Set the public Studio HTTPS origin}
       SUB2API_ORIGIN: ${SUB2API_ORIGIN:?Set the public Sub2API HTTPS origin}
+      SUB2API_EXTRA_EMBED_ORIGIN: ${SUB2API_EXTRA_EMBED_ORIGIN:-}
       CREATIVE_STUDIO_SECRET: ${CREATIVE_STUDIO_SECRET:?Set the Studio integration secret}
       CREATIVE_STUDIO_CATALOG_FILE: /run/config/studio-models.json
     volumes:

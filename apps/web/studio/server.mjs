@@ -6,6 +6,11 @@ import { pipeline } from "node:stream/promises";
 
 const origin = readOrigin("CREATIVE_STUDIO_ORIGIN");
 const provider = readOrigin("SUB2API_ORIGIN");
+const embedOrigins = [provider];
+if (process.env.SUB2API_EXTRA_EMBED_ORIGIN) {
+    const extra = readOrigin("SUB2API_EXTRA_EMBED_ORIGIN");
+    if (extra !== provider) embedOrigins.push(extra);
+}
 const upstreamOrigin = process.env.SUB2API_INTERNAL_ORIGIN ? readOrigin("SUB2API_INTERNAL_ORIGIN") : provider;
 const secret = process.env.CREATIVE_STUDIO_SECRET;
 const catalog = process.env.CREATIVE_STUDIO_CATALOG_FILE
@@ -43,7 +48,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 function readOrigin(variable) {
     const value = process.env[variable];
     const url = new URL(value);
-    if (url.protocol !== "https:" || value !== url.origin) throw new Error(`Invalid ${variable}`);
+    if (url.protocol !== "https:" || value !== url.origin || value.includes("*")) throw new Error(`Invalid ${variable}`);
     return url.origin;
 }
 
@@ -233,13 +238,21 @@ async function serve(req, res, signal) {
 
     if (method === "GET" && url.pathname === "/api/studio/embed") {
         const state = randomBytes(32).toString("base64url");
-        const pending = encodeURIComponent(JSON.stringify([state, safeReturn(url.searchParams.get("return"))]));
+        const pending = encodeURIComponent(JSON.stringify([state, safeReturn(url.searchParams.get("return")), "embed"]));
         res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
-            "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${state}'; frame-ancestors ${provider}`,
+            "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${state}'; frame-ancestors ${embedOrigins.join(" ")}`,
             "Set-Cookie": sessionCookie(stateCookie, pending),
         });
-        res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>词元创意坊</title><p role="status">正在连接词元创意坊…</p><script nonce="${state}">window.parent.postMessage({type:"creative-studio:authorize",state:"${state}"},${JSON.stringify(provider)})</script></html>`);
+        res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>词元创意坊</title><p role="status">正在连接词元创意坊…</p>
+            <script nonce="${state}">
+                const origins = ${JSON.stringify(embedOrigins)};
+                const ancestor = location.ancestorOrigins?.[0];
+                // no-referrer 可能隐藏父页面来源，此时由浏览器逐一匹配指定的目标。
+                for (const target of origins.includes(ancestor) ? [ancestor] : origins) {
+                    window.parent.postMessage({ type: "creative-studio:authorize", state: "${state}" }, target);
+                }
+            </script></html>`);
         return;
     }
     if (method === "GET" && url.pathname === "/api/studio/login") {
@@ -252,12 +265,13 @@ async function serve(req, res, signal) {
         return redirect(res, launch.href, sessionCookie(stateCookie, pending));
     }
     if (method === "POST" && url.pathname === "/api/studio/callback") {
-        if (req.headers.origin !== provider || !cookie[stateCookie] || !req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
+        if (!embedOrigins.includes(req.headers.origin) || !cookie[stateCookie] || !req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
             throw new StudioError(403, "登录请求无效");
         }
+        const [state, next, mode] = JSON.parse(decodeURIComponent(cookie[stateCookie]));
+        if (mode !== "embed" && req.headers.origin !== provider) throw new StudioError(403, "登录请求无效");
         const input = new Request(origin, { method, headers: { "content-type": req.headers["content-type"] }, body: Readable.toWeb(req), duplex: "half", signal });
         const form = await input.formData();
-        const [state, next] = JSON.parse(decodeURIComponent(cookie[stateCookie]));
         const code = form.get("code");
         if (typeof code !== "string" || !tokenPattern.test(code) || form.get("state") !== state || !tokenPattern.test(state)) {
             throw new StudioError(403, "登录请求无效");
