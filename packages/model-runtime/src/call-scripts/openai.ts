@@ -1,5 +1,6 @@
 import type { CallScript } from "@infinite-canvas/shared/models";
 import { createCallScriptSource } from "./template.js";
+import { studioTaskArtifacts } from "./studio-task.js";
 
 export const openaiScripts: CallScript[] = [
     {
@@ -9,36 +10,29 @@ export const openaiScripts: CallScript[] = [
         logo: "/icons/openai.svg",
         invertInDark: true,
         capability: "image",
-        source: createCallScriptSource("image", String.raw`const { model, prompt, images, apiKey, options, utils } = params;
-const body = { model, prompt, n: options.count };
+        source: createCallScriptSource("image", String.raw`const { model, prompt, images, options, utils } = params;
+${studioTaskArtifacts}
+const body = {
+    model,
+    prompt,
+    n: options.count,
+    ...(options.size ? { size: options.size } : {}),
+    ...(["low", "medium", "high", "xhigh", "max"].includes(options.quality) ? { quality: options.quality } : {}),
+    ...(options.background === "transparent" ? { background: options.background } : {}),
+};
 let created;
 if (images.length) {
     const form = new FormData();
     for (const [key, value] of Object.entries(body)) form.set(key, String(value));
     for (const image of images) form.append("images", await utils.toBlob(image), "reference.png");
-    created = await utils.request({
-        method: "post",
-        url: utils.http.url("/images/edits"),
-        headers: { Authorization: "Bearer " + apiKey },
-        data: form,
-    });
+    created = await utils.http.post("/images/edits", form);
 } else {
     created = await utils.http.post("/images/generations", body);
 }
-if (!created.id) throw new Error(created.error?.message || "图片任务提交失败");
-const task = await utils.poll(
-    async () => utils.http.get("/tasks/" + encodeURIComponent(created.id)),
-    (state) => {
-        if (state.status === "failed" || state.status === "unknown") throw new Error(state.diagnostic || "图片任务失败，请检查词元互联用量记录");
-        return state.status === "completed" ? state : false;
-    },
-);
-const artifacts = task.data.filter((artifact) => artifact.type === "image" && artifact.available);
-if (!artifacts.length) throw new Error("图片任务已完成，但没有可下载的图片结果");
-return await Promise.all(artifacts.map(async (artifact) => {
-    const path = artifact.content_url.replace(/^\/v1/, "");
-    return utils.toDataUrl(await utils.http.get(path, { responseType: "blob" }));
-}));`),
+const paths = await waitForArtifacts(created, "image");
+return await Promise.all(paths.map(async (path) =>
+    utils.toDataUrl(await utils.http.get(path, { responseType: "blob" })),
+));`),
     },
     {
         id: "openai-image",
@@ -356,30 +350,90 @@ const created = unwrap(await utils.http.post("/videos", form));
 return { id: created.id };`),
     },
     {
+        id: "studio-async-video",
+        name: "词元互联异步视频",
+        description: "支持图片、视频和音频参考素材，使用词元互联任务接口查询与下载。",
+        logo: "/icons/openai.svg",
+        invertInDark: true,
+        capability: "video",
+        source: createCallScriptSource("video", String.raw`const { model, prompt, images, videos, audios, taskId, options, utils } = params;
+${studioTaskArtifacts}
+if (taskId) {
+    const state = await utils.http.get(taskPath(taskId));
+    if (["failed", "unknown", "cancelled"].includes(state.status)) {
+        return { status: "failed", message: state.diagnostic || state.error?.message };
+    }
+    if (state.status === "completed" && !state.data?.some((artifact) => artifact.type === "video" && artifact.available)) {
+        return { status: "failed", message: "视频任务已完成，但没有可下载的生成结果" };
+    }
+    const paths = readArtifacts(state, "video");
+    if (!paths) return { status: "pending" };
+    return {
+        status: "completed",
+        result: await utils.http.get(paths[0], { responseType: "blob" }),
+    };
+}
+const { seconds, resolution, ratio, generateAudio, watermark, mode } = options;
+const body = {
+    model,
+    prompt,
+    seconds: Number(seconds),
+    ...(resolution && resolution !== "auto" ? { resolution } : {}),
+    ...(ratio && ratio !== "auto" ? { ratio } : {}),
+    generate_audio: generateAudio,
+    watermark,
+};
+let created;
+if (images.length || videos.length || audios.length) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(body)) form.set(key, String(value));
+    const fields = { images, videos, audios };
+    for (const [field, items] of Object.entries(fields)) {
+        for (const item of items) {
+            form.append(field, await utils.toBlob(item), "reference");
+        }
+    }
+    if (images.length && mode === "frames") form.set("mode", mode);
+    created = await utils.http.post("/videos", form);
+} else {
+    created = await utils.http.post("/videos", body);
+}
+taskPath(created.id);
+return { id: created.id };`),
+    },
+    {
         id: "studio-async-audio",
-        name: "媒体分组异步音频",
-        description: "音频任务提交后查询状态并下载生成结果",
+        name: "词元互联异步音乐与音效",
+        description: "提交音乐或音效任务后查询状态并下载生成结果。",
+        logo: "/icons/openai.svg",
+        invertInDark: true,
+        capability: "audio",
+        source: createCallScriptSource("audio", String.raw`const { model, prompt, utils } = params;
+${studioTaskArtifacts}
+const created = await utils.http.post("/audio/generations", {
+    model,
+    prompt,
+});
+const [path] = await waitForArtifacts(created, "audio");
+return await utils.http.get(path, { responseType: "blob" });`),
+    },
+    {
+        id: "studio-async-speech",
+        name: "词元互联文字转语音",
+        description: "提交朗读文本，通过词元互联任务接口下载语音。",
         logo: "/icons/openai.svg",
         invertInDark: true,
         capability: "audio",
         source: createCallScriptSource("audio", String.raw`const { model, prompt, options, utils } = params;
-const created = await utils.http.post("/audio/generations", {
+${studioTaskArtifacts}
+const voice = model === "gemini-tts" ? "Capella" : model === "mu1-muse-tts" ? "alloy" : options.voice;
+const created = await utils.http.post("/audio/speech", {
     model,
-    prompt,
-    async: true,
-    audio_format: options.format || "mp3",
+    input: prompt,
+    voice,
 });
-if (!created.id) throw new Error(created.error?.message || "音频任务提交失败");
-const task = await utils.poll(
-    async () => utils.http.get("/tasks/" + encodeURIComponent(created.id)),
-    (state) => {
-        if (state.status === "failed" || state.status === "unknown") throw new Error(state.diagnostic || "音频任务失败，请检查词元互联用量记录");
-        return state.status === "completed" ? state : false;
-    },
-);
-const artifact = task.data.find((item) => item.type === "audio" && item.available);
-if (!artifact?.content_url) throw new Error("音频任务已完成，但没有可下载的音频结果");
-return await utils.http.get(artifact.content_url.replace(/^\/v1/, ""), { responseType: "blob" });`),
+const [path] = await waitForArtifacts(created, "audio");
+return await utils.http.get(path, { responseType: "blob" });`),
     },
     {
         id: "openai-audio",

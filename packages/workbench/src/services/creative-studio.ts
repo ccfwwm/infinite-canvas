@@ -58,7 +58,7 @@ export type StudioGroup = {
 
 export function studioGroupSupports(group: StudioGroup, capability: ModelCapability) {
     if (capability === "text") return true;
-    if (group.platform === "imagevideo") return true;
+    if (group.platform === "imagevideo" && /^图片(?:音频视频|视频音频|音视频)分组/.test(group.name)) return true;
     return capability === "image" && group.name.startsWith("生图分组");
 }
 

@@ -1,5 +1,6 @@
 import type { CallScript } from "@infinite-canvas/shared/models";
 import { createCallScriptSource } from "./template.js";
+import { studioTaskArtifacts } from "./studio-task.js";
 
 export const geminiScripts: CallScript[] = [
     {
@@ -9,6 +10,7 @@ export const geminiScripts: CallScript[] = [
         logo: "/icons/gemini.svg",
         capability: "image",
         source: createCallScriptSource("image", String.raw`const { model, prompt, images, baseUrl, apiKey, options, utils } = params;
+${studioTaskArtifacts}
 const root = baseUrl.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "") + "/v1beta";
 const parts = [
     { text: prompt },
@@ -70,6 +72,12 @@ const results = await Promise.all(
         });
         if (data.error || data.promptFeedback?.blockReason) {
             throw new Error("image request failed");
+        }
+        if (data.id?.startsWith("mt_")) {
+            const paths = await waitForArtifacts(data, "image");
+            return await Promise.all(paths.map(async (path) =>
+                utils.toDataUrl(await utils.http.get(path, { responseType: "blob" })),
+            ));
         }
         return data.candidates
             .flatMap((candidate) => candidate.content.parts)

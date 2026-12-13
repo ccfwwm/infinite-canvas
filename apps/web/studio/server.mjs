@@ -117,7 +117,7 @@ function gatewayHeaders(key, original) {
 
 async function sendUpstream(res, response, signal) {
     const mime = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    if (!/^(?:application\/(?:json|octet-stream|problem\+json)|text\/(?:event-stream|plain)|(?:audio|video)\/[a-z0-9.+-]+|image\/(?:webp|jpeg|png|gif))$/.test(mime)) {
+    if (!/^(?:application\/(?:json|octet-stream|problem\+json)|text\/(?:event-stream|plain)|(?:audio|video)\/[a-z0-9.+-]+|image\/(?:avif|webp|jpeg|png|gif))$/.test(mime)) {
         await response.body?.cancel();
         throw new StudioError(502, "模型服务返回了不受支持的媒体类型");
     }
@@ -140,8 +140,14 @@ function modelProtocol(name, platform, media, configured) {
             if (operations.has("image_edit")) endpoints.push("v1/images/edits");
             return { capability: "image", scriptId: "studio-async-image", endpoints };
         }
+        if (media.media_type === "image" && operations.has("gemini_image")) {
+            return { capability: "image", scriptId: "gemini-image", endpoints: ["v1beta/models/:model:generateContent"] };
+        }
         if (media.media_type === "video" && operations.has("video")) {
-            return { capability: "video", scriptId: "openai-video", endpoints: ["v1/videos"] };
+            return { capability: "video", scriptId: "studio-async-video", endpoints: ["v1/videos"] };
+        }
+        if (media.media_type === "audio" && operations.has("speech")) {
+            return { capability: "audio", scriptId: "studio-async-speech", endpoints: ["v1/audio/speech"] };
         }
         if (media.media_type === "audio" && operations.has("audio")) {
             return { capability: "audio", scriptId: "studio-async-audio", endpoints: ["v1/audio/generations"] };

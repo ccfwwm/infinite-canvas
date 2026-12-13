@@ -159,7 +159,7 @@ const fixtures: Fixture[] = [
             steps: [
                 {
                     method: "post", url: root + "/v1/images/generations", headers: bearer,
-                    data: { model: "test-model", prompt: "测试提示词", n: 1 },
+                    data: { model: "test-model", prompt: "测试提示词", n: 1, size: "1024x1024", quality: "high", background: "transparent" },
                     response: { id: "mt_image", status: "queued" },
                 },
                 {
@@ -182,6 +182,9 @@ const fixtures: Fixture[] = [
                         ["model", "test-model"],
                         ["prompt", "测试提示词"],
                         ["n", "1"],
+                        ["size", "1024x1024"],
+                        ["quality", "high"],
+                        ["background", "transparent"],
                         ["images", { name: "reference.png", type: "image/png", text: "image" }],
                     ],
                     response: { id: "mt_edit", status: "queued" },
@@ -205,7 +208,7 @@ const fixtures: Fixture[] = [
             steps: [
                 {
                     method: "post", url: root + "/v1/audio/generations", headers: bearer,
-                    data: { model: "test-model", prompt: "测试提示词", async: true, audio_format: "mp3" },
+                    data: { model: "test-model", prompt: "测试提示词" },
                     response: { id: "mt_audio", status: "queued" },
                 },
                 {
@@ -218,6 +221,60 @@ const fixtures: Fixture[] = [
                 },
             ],
             result: audioBlob,
+        }],
+    },
+    {
+        id: "studio-async-speech",
+        cases: [{
+            name: "语音使用 input 和对应音色，下载 MP3",
+            input: { model: "gemini-tts" },
+            steps: [
+                {
+                    method: "post", url: root + "/v1/audio/speech", headers: bearer,
+                    data: { model: "gemini-tts", input: "测试提示词", voice: "Capella" },
+                    response: { id: "mt_speech", status: "queued" },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/mt_speech", headers: bearer,
+                    response: { id: "mt_speech", status: "completed", data: [{ type: "audio", available: true, content_url: "/v1/tasks/mt_speech/artifacts/audio1/content" }] },
+                },
+                { method: "get", url: root + "/v1/tasks/mt_speech/artifacts/audio1/content", headers: bearer, responseType: "blob", response: audioBlob },
+            ],
+            result: audioBlob,
+        }, {
+            name: "任务结束但无成品时显示错误",
+            steps: [
+                {
+                    method: "post", url: root + "/v1/audio/speech", headers: bearer,
+                    data: { model: "test-model", input: "测试提示词", voice: "alloy" },
+                    response: { id: "mt_speech", status: "queued" },
+                },
+                { method: "get", url: root + "/v1/tasks/mt_speech", headers: bearer, response: { id: "mt_speech", status: "completed", data: [] } },
+            ],
+            error: /没有可下载的生成结果/,
+        }],
+    },
+    {
+        id: "studio-async-video",
+        cases: [{
+            name: "提交异步视频",
+            steps: [{
+                method: "post", url: root + "/v1/videos", headers: bearer,
+                data: { model: "test-model", prompt: "测试提示词", seconds: 6, resolution: "720p", ratio: "16:9", generate_audio: true, watermark: false },
+                response: { id: "mt_video", status: "queued" },
+            }],
+            result: { id: "mt_video" },
+        }, {
+            name: "用统一任务接口查询并下载视频",
+            input: { taskId: "mt_video" },
+            steps: [
+                {
+                    method: "get", url: root + "/v1/tasks/mt_video", headers: bearer,
+                    response: { id: "mt_video", status: "completed", data: [{ type: "video", available: true, content_url: "/v1/tasks/mt_video/artifacts/video1/content" }] },
+                },
+                { method: "get", url: root + "/v1/tasks/mt_video/artifacts/video1/content", headers: bearer, responseType: "blob", response: videoBlob },
+            ],
+            result: { status: "completed", result: videoBlob },
         }],
     },
     {
@@ -1001,7 +1058,7 @@ for (const fixture of fixtures) {
             error: /模拟请求失败/,
             deltas: undefined,
         }));
-        if (script.capability === "image" || script.capability === "text" || fixture.id === "openai-chat-audio" || fixture.id === "studio-async-audio") {
+        if (script.capability === "image" || script.capability === "text" || ["openai-chat-audio", "studio-async-audio", "studio-async-speech"].includes(fixture.id)) {
             const error = { error: { message: "模拟服务错误" } };
             await context.test("业务错误响应被拒绝", () => checkCase(script, {
                 ...create,

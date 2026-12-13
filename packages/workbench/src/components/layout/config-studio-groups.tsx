@@ -103,7 +103,7 @@ function ModelPreferenceCard({ preference, groups, signal }: { preference: Model
         }}>
             <option value="">选择分组</option>
             {groups.map((option) => <option key={option.id} value={option.id}>
-                {option.name}{capability === "text" ? "" : option.platform === "imagevideo" ? "（异步）" : "（同步）"}
+                {option.name}{capability === "text" || /(?:同步|异步)[）)]?$/.test(option.name) ? "" : option.platform === "imagevideo" ? "（异步）" : "（同步）"}
             </option>)}
         </select>
         <label className="mb-1 mt-3 block text-xs font-medium" htmlFor={id + "-model"}><span className="sr-only">{title}</span>默认模型</label>

@@ -7,7 +7,7 @@ import { AudioSettingsPanel } from "@workbench/components/audio-settings-panel";
 import { audioFormatLabel, audioSpeedLabel, audioVoiceLabel } from "@workbench/lib/audio-generation";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import type { AiConfig } from "@workbench/stores/use-config-store";
+import { findGroupModel, type AiConfig } from "@workbench/stores/use-config-store";
 
 export type CanvasAudioSettingKey = "audioVoice" | "audioFormat" | "audioSpeed" | "audioInstructions";
 
@@ -24,6 +24,7 @@ export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClass
     const panelRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
     const [buttonRect, setButtonRect] = useState<DOMRect | null>(null);
+    const script = findGroupModel(config, config.model || config.audioModel)?.model?.scriptId;
 
     useEffect(() => {
         if (!open) return;
@@ -45,6 +46,8 @@ export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClass
             window.removeEventListener("pointerdown", closeOnOutsidePointer, true);
         };
     }, [open]);
+
+    if (script === "studio-async-speech" || script === "studio-async-audio") return null;
 
     const panel = open && buttonRect ? <AudioSettingsPortal buttonRect={buttonRect} panelRef={panelRef} placement={placement} theme={theme} config={config} onConfigChange={onConfigChange} /> : null;
 
