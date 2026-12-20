@@ -1,0 +1,36 @@
+name: studio-production-v107
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_CREATIVE_STUDIO: "1"
+    image: creative-studio-web:latest
+    ports:
+      - "127.0.0.1:3112:3000"
+    environment:
+      SUB2API_ORIGIN: ${SUB2API_ORIGIN}
+      SUB2API_EXTRA_EMBED_ORIGIN: ${SUB2API_EXTRA_EMBED_ORIGIN:-}
+      STUDIO_CLIENT_MAX_BODY_SIZE: ${STUDIO_CLIENT_MAX_BODY_SIZE:-100m}
+      STUDIO_PROXY_READ_TIMEOUT: ${STUDIO_PROXY_READ_TIMEOUT:-600s}
+    volumes:
+      - ./apps/web/studio/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      - studio
+    restart: unless-stopped
+
+  studio:
+    build:
+      context: .
+      dockerfile: apps/web/studio/Dockerfile
+    image: creative-studio-service:latest
+    environment:
+      CREATIVE_STUDIO_ORIGIN: ${CREATIVE_STUDIO_ORIGIN}
+      SUB2API_ORIGIN: ${SUB2API_ORIGIN}
+      SUB2API_EXTRA_EMBED_ORIGIN: ${SUB2API_EXTRA_EMBED_ORIGIN:-}
+      CREATIVE_STUDIO_SECRET: ${CREATIVE_STUDIO_SECRET}
+      CREATIVE_STUDIO_CATALOG_FILE: /run/config/studio-models.json
+    volumes:
+      - /opt/infinite-canvas/studio-production-v1.0.7/models.json:/run/config/studio-models.json:ro
+    restart: unless-stopped
