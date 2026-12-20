@@ -381,7 +381,6 @@ const body = {
     ...(resolution && resolution !== "auto" ? { resolution } : {}),
     ...(ratio && ratio !== "auto" ? { ratio } : {}),
     generate_audio: generateAudio,
-    watermark,
 };
 let created;
 if (images.length || videos.length || audios.length) {

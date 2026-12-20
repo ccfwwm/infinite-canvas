@@ -260,7 +260,7 @@ const fixtures: Fixture[] = [
             name: "提交异步视频",
             steps: [{
                 method: "post", url: root + "/v1/videos", headers: bearer,
-                data: { model: "test-model", prompt: "测试提示词", seconds: 6, resolution: "720p", ratio: "16:9", generate_audio: true, watermark: false },
+                data: { model: "test-model", prompt: "测试提示词", seconds: 6, resolution: "720p", ratio: "16:9", generate_audio: true },
                 response: { id: "mt_video", status: "queued" },
             }],
             result: { id: "mt_video" },
