@@ -84,7 +84,11 @@ function upstream(path, init, signal) {
 }
 
 async function control(path, { grant, signal, method = "GET", body, user } = {}) {
-    const headers = { Authorization: `Bearer ${secret}`, "Accept-Language": "zh-CN" };
+    const headers = {
+        Authorization: `Bearer ${secret}`,
+        "Accept-Language": "zh-CN",
+        "X-Creative-Studio-Application": "canvas",
+    };
     if (grant) headers["X-Creative-Studio-Grant"] = grant;
     if (user) headers["X-Creative-Studio-User"] = user;
     if (body) headers["Content-Type"] = "application/json";
