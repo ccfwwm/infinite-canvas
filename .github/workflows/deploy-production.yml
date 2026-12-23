@@ -66,9 +66,17 @@ jobs:
           git checkout --detach "$1"
           compose build
           compose up -d --no-build
-          curl -fsS https://canvas.aicodeme.xyz/ -o /dev/null
-          curl -fsS https://canvas.aicodeme.xyz/canvas -o /dev/null
-          url=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://canvas.aicodeme.xyz/api/studio/login)
-          [[ $url == *'application=canvas'* ]]
+          ready() {
+            local url
+            curl -fsS https://canvas.aicodeme.xyz/ -o /dev/null &&
+              curl -fsS https://canvas.aicodeme.xyz/canvas -o /dev/null &&
+              url=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://canvas.aicodeme.xyz/api/studio/login) &&
+              [[ $url == *'application=canvas'* ]]
+          }
+          deadline=$((SECONDS + 120))
+          until ready; do
+            (( SECONDS < deadline )) || { rollback; }
+            sleep 2
+          done
           echo "$1" > "$base/release/current"
           REMOTE
