@@ -2,7 +2,7 @@ import { creativeStudio, creativeStudioName } from "@workbench/services/creative
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
-import { Download, FileUp, LoaderCircle, Plus } from "lucide-react";
+import { Download, FileUp, LoaderCircle, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { ArchivePublishError, importProjectArchive } from "@workbench/lib/canvas/work-archive";
@@ -15,6 +15,25 @@ import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-act
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import "./canvas-library.css";
+
+function CanvasStartupLoader() {
+    return <div role="status" aria-label="正在准备画布" className="flex min-h-[360px] flex-col items-center justify-center overflow-hidden border-y border-border bg-background">
+        <div className="relative mb-7 grid size-24 place-items-center">
+            <div className="absolute inset-1 animate-spin rounded-[28px] border border-primary/30 [animation-duration:5s] motion-reduce:animate-none" />
+            <div className="absolute inset-3 animate-spin rounded-full border border-dashed border-primary/50 [animation-direction:reverse] [animation-duration:8s] motion-reduce:animate-none" />
+            <div className="absolute inset-5 animate-pulse rounded-2xl bg-primary/10 shadow-[0_0_48px_hsl(var(--primary)/0.22)] motion-reduce:animate-none" />
+            <Sparkles className="relative size-7 animate-pulse text-primary motion-reduce:animate-none" aria-hidden="true" />
+            <span className="absolute -right-1 top-3 size-2 rounded-full bg-primary/70 animate-ping motion-reduce:animate-none" />
+            <span className="absolute bottom-1 left-1 size-1.5 rounded-full bg-primary/50 animate-ping [animation-delay:400ms] motion-reduce:animate-none" />
+        </div>
+        <p className="font-medium text-foreground">正在准备你的画布</p>
+        <div className="mt-4 flex items-end gap-1.5" aria-hidden="true">
+            <span className="h-2 w-5 animate-pulse rounded-full bg-primary/40 motion-reduce:animate-none" />
+            <span className="h-3 w-5 animate-pulse rounded-full bg-primary/60 [animation-delay:150ms] motion-reduce:animate-none" />
+            <span className="h-2 w-5 animate-pulse rounded-full bg-primary/40 [animation-delay:300ms] motion-reduce:animate-none" />
+        </div>
+    </div>;
+}
 
 export default function CanvasPage() {
     const exportProjects = useProjectExport();
@@ -65,7 +84,7 @@ export default function CanvasPage() {
         });
     }, [agentQuery, createProject, hydrated, mode, navigate, projects, scope]);
 
-    if (hydrated && (mode === "new" || mode === "recent") && (!scope || failedAutoScope !== scope)) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
+    if (hydrated && (mode === "new" || mode === "recent") && (!scope || failedAutoScope !== scope)) return <main className="h-full overflow-auto bg-background"><CanvasStartupLoader /></main>;
 
     return (
         <main className="canvas-library generation-workspace-controls h-full overflow-auto bg-background text-stone-950 dark:text-stone-100">
@@ -101,7 +120,7 @@ export default function CanvasPage() {
                 </header>
 
                 {!hydrated ? (
-                    <section className="flex min-h-[360px] items-center justify-center border-y border-stone-200 text-sm text-stone-500 dark:border-stone-800">正在加载画布...</section>
+                    <CanvasStartupLoader />
                 ) : projects.length ? (
                     <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                         {projects.map((project) => (
