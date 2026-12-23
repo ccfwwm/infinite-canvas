@@ -267,6 +267,8 @@ async function serve(req, res, signal) {
         const pending = encodeURIComponent(JSON.stringify([state, next]));
         const launch = new URL("/creative-studio", provider);
         launch.searchParams.set("state", state);
+        launch.searchParams.set("application", "canvas");
+        launch.searchParams.set("callback_path", "/api/studio/callback");
         if (url.searchParams.get("switch") === "1") launch.searchParams.set("switch_account", "1");
         return redirect(res, launch.href, sessionCookie(stateCookie, pending));
     }
