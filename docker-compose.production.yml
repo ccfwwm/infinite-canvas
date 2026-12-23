@@ -1,4 +1,4 @@
-name: studio-production-v108
+name: studio-production-v107
 
 services:
   web:
@@ -32,5 +32,5 @@ services:
       CREATIVE_STUDIO_SECRET: ${CREATIVE_STUDIO_SECRET}
       CREATIVE_STUDIO_CATALOG_FILE: /run/config/studio-models.json
     volumes:
-      - /opt/infinite-canvas/studio-production-v1.0.8/models.json:/run/config/studio-models.json:ro
+      - /opt/infinite-canvas/studio-production-v1.0.7/models.json:/run/config/studio-models.json:ro
     restart: unless-stopped
