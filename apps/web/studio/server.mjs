@@ -333,7 +333,7 @@ async function serve(req, res, signal) {
     if (method === "GET" && url.pathname === "/api/studio/groups") {
         const [groups, rates] = await Promise.all([control("/groups", options), control("/rates", options)]);
         return json(res, 200, groups.map((group) => ({
-            id: String(group.id), name: group.name, platform: group.platform, rate: group.free_group ? 0 : (group.effective_rate_multiplier ?? rates?.[group.id] ?? group.rate_multiplier),
+            id: String(group.id), name: group.name, platform: group.platform, rate: group.effective_rate_multiplier ?? rates?.[group.id] ?? group.rate_multiplier,
             imageRate: group.image_rate_independent ? group.image_rate_multiplier : null,
             videoRate: group.video_rate_independent ? group.video_rate_multiplier : null,
             subscription: group.subscription_type === "subscription", peak: group.peak_rate_enabled ? {
