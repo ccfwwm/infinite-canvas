@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -23,29 +23,52 @@ jobs:
       - name: Configure SSH
         shell: bash
         env:
+          HOST_KEY: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
         run: |
           test -n "$SSH_KEY"
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/id_ed25519"
           chmod 600 "$HOME/.ssh/id_ed25519"
-          ssh-keyscan -p 20438 38.150.116.202 >> "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
 
       - name: Build and restart production
         env:
           DEPLOY_SHA: ${{ github.sha }}
         shell: bash
         run: |
-          ssh -p 20438 root@38.150.116.202 bash -s -- "$DEPLOY_SHA" <<'REMOTE'
-          set -eu
-          sha="$1"
-          repo=/opt/infinite-canvas/production-repo
-          if [ ! -d "$repo/.git" ]; then
-            git clone https://github.com/ccfwwm/infinite-canvas.git "$repo"
-          fi
-          cd "$repo"
-          git fetch origin
-          git checkout --detach "$sha"
-          docker compose --env-file /opt/infinite-canvas/studio-production-v1.0.7/.env -f docker-compose.production.yml -p studio-production-v107 up -d --build --remove-orphans
-          docker image prune -f
+          ssh -o StrictHostKeyChecking=yes -p 20438 root@38.150.116.202 bash -s -- "$DEPLOY_SHA" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          base=/opt/aicodeme/infinite-canvas
+          live=$base/studio-production-v1.0.7
+          cd "$base/production-repo"
+          git diff --quiet && git diff --cached --quiet || exit 1
+          git fetch origin "$1"
+          previous=$(git rev-parse HEAD)
+          mkdir -p "$base/release"
+          backup=$(mktemp -d "$base/release/$previous.XXXXXX")
+          cp "$live/.env" "$live/models.json" docker-compose.production.yml /etc/nginx/conf.d/90-aicodeme-infinite-canvas.conf "$backup/"
+          compose() { docker compose --env-file "$live/.env" -f docker-compose.production.yml -p studio-production-v107 "$@"; }
+          for service in web studio; do
+            image=$(docker inspect -f '{{.Image}}' "$(compose ps -q "$service")")
+            docker tag "$image" "canvas-$service:$previous"
+          done
+          rollback() {
+            trap - ERR
+            git checkout --detach "$previous"
+            docker tag "canvas-web:$previous" creative-studio-web:latest
+            docker tag "canvas-studio:$previous" creative-studio-service:latest
+            compose up -d --no-build
+            exit 1
+          }
+          trap rollback ERR
+          git checkout --detach "$1"
+          compose build
+          compose up -d --no-build
+          curl -fsS https://canvas.aicodeme.xyz/ -o /dev/null
+          curl -fsS https://canvas.aicodeme.xyz/canvas -o /dev/null
+          url=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://canvas.aicodeme.xyz/api/studio/login)
+          [[ $url == *'application=canvas'* ]]
+          echo "$1" > "$base/release/current"
           REMOTE
