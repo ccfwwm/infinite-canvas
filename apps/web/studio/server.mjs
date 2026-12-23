@@ -276,27 +276,37 @@ async function serve(req, res, signal) {
         if (url.searchParams.get("switch") === "1") launch.searchParams.set("switch_account", "1");
         return redirect(res, launch.href, sessionCookie(stateCookie, pending));
     }
-    if (method === "POST" && url.pathname === "/api/studio/callback") {
-        if (!embedOrigins.includes(req.headers.origin) || !cookie[stateCookie] || !req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
-            throw new StudioError(403, "登录请求无效");
-        }
-        const [state, next, mode] = JSON.parse(decodeURIComponent(cookie[stateCookie]));
-        if (mode !== "embed" && req.headers.origin !== provider) throw new StudioError(403, "登录请求无效");
-        const input = new Request(origin, { method, headers: { "content-type": req.headers["content-type"] }, body: Readable.toWeb(req), duplex: "half", signal });
-        const form = await input.formData();
-        const code = form.get("code");
-        if (typeof code !== "string" || !tokenPattern.test(code) || form.get("state") !== state || !tokenPattern.test(state)) {
-            throw new StudioError(403, "登录请求无效");
+    if (url.pathname === "/api/studio/callback" && (method === "GET" || method === "POST")) {
+        let state, code, next = "/";
+        if (method === "GET") {
+            const ticket = req.headers["x-desktop-handoff"] ?? "";
+            if (req.headers.origin || req.headers["sec-fetch-mode"] !== "navigate" || !/^[\w-]{43}\.[\w-]{43}$/.test(ticket)) {
+                throw new StudioError(403, "请从桌面客户端重新打开词元创意坊");
+            }
+            [code, state] = ticket.split(".");
+        } else {
+            if (!embedOrigins.includes(req.headers.origin) || !cookie[stateCookie] || !req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
+                throw new StudioError(403, "登录请求无效");
+            }
+            let mode;
+            [state, next, mode] = JSON.parse(decodeURIComponent(cookie[stateCookie]));
+            if (mode !== "embed" && req.headers.origin !== provider) throw new StudioError(403, "登录请求无效");
+            const input = new Request(origin, { method, headers: { "content-type": req.headers["content-type"] }, body: Readable.toWeb(req), duplex: "half", signal });
+            const form = await input.formData();
+            code = form.get("code");
+            if (typeof code !== "string" || !tokenPattern.test(code) || form.get("state") !== state || !tokenPattern.test(state)) {
+                throw new StudioError(403, "登录请求无效");
+            }
         }
         let exchange;
         try {
-            exchange = await control("/exchange", { method, body: { code, state }, signal });
+            exchange = await control("/exchange", { method: "POST", body: { code, state }, signal });
         } catch (error) {
             if (error instanceof StudioError && [400, 401, 410].includes(error.status)) return redirect(res, "/?login=expired", sessionCookie(stateCookie, "", true));
             throw error;
         }
         if (grant && tokenPattern.test(grant)) {
-            await control("/logout", { grant, signal, method }).catch((error) => {
+            await control("/logout", { grant, signal, method: "POST" }).catch((error) => {
                 if (error.status !== 401) throw error;
             });
         }
@@ -323,7 +333,7 @@ async function serve(req, res, signal) {
     if (method === "GET" && url.pathname === "/api/studio/groups") {
         const [groups, rates] = await Promise.all([control("/groups", options), control("/rates", options)]);
         return json(res, 200, groups.map((group) => ({
-            id: String(group.id), name: group.name, platform: group.platform, rate: rates?.[group.id] ?? group.rate_multiplier,
+            id: String(group.id), name: group.name, platform: group.platform, rate: group.free_group ? 0 : (group.effective_rate_multiplier ?? rates?.[group.id] ?? group.rate_multiplier),
             imageRate: group.image_rate_independent ? group.image_rate_multiplier : null,
             videoRate: group.video_rate_independent ? group.video_rate_multiplier : null,
             subscription: group.subscription_type === "subscription", peak: group.peak_rate_enabled ? {
