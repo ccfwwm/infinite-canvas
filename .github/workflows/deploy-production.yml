@@ -49,6 +49,7 @@ jobs:
           mkdir -p "$base/release"
           backup=$(mktemp -d "$base/release/$previous.XXXXXX")
           cp "$live/.env" "$live/models.json" docker-compose.production.yml /etc/nginx/conf.d/90-aicodeme-infinite-canvas.conf "$backup/"
+          umask 022
           compose() { docker compose --env-file "$live/.env" -f docker-compose.production.yml -p studio-production-v107 "$@"; }
           for service in web studio; do
             image=$(docker inspect -f '{{.Image}}' "$(compose ps -q "$service")")
