@@ -26,6 +26,11 @@ services:
       SUB2API_EXTRA_EMBED_ORIGIN: ${SUB2API_EXTRA_EMBED_ORIGIN:-}
       CREATIVE_STUDIO_SECRET: ${CREATIVE_STUDIO_SECRET:?Set the Studio integration secret}
       CREATIVE_STUDIO_CATALOG_FILE: /run/config/studio-models.json
+      CREATIVE_STUDIO_DATABASE_FILE: /data/creative-studio.sqlite
     volumes:
       - ${CREATIVE_STUDIO_CATALOG_FILE:?Set the verified catalog JSON path}:/run/config/studio-models.json:ro
+      - creative-studio-data:/data
     restart: unless-stopped
+
+volumes:
+  creative-studio-data:

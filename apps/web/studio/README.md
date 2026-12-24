@@ -6,7 +6,7 @@
 
 在 Sub2API 设置 `CREATIVE_STUDIO_ORIGIN`、`CREATIVE_STUDIO_SECRET`、`CREATIVE_STUDIO_KEY_SECRET`。两把服务端密钥分别生成并独立保管。后者用于稳定识别各账号分组的专用 Key，更换会改变这些 Key 的标识。源地址填写完整的 HTTPS origin。
 
-在画布服务器设置 `CREATIVE_STUDIO_ORIGIN`、`SUB2API_ORIGIN`、同一份 `CREATIVE_STUDIO_SECRET`，以及 `CREATIVE_STUDIO_CATALOG_FILE`。用 `docker compose -f docker-compose.studio.yml up -d --build` 启动。通过现有 Nginx 代理到 `127.0.0.1:3107`，并为 `/api/studio/` 保留流式响应。部署时将 `STUDIO_CLIENT_MAX_BODY_SIZE` 和 `STUDIO_PROXY_READ_TIMEOUT` 设置为现有 Sub2API 公网网关使用的上传上限和上游读取超时，同步配置外层反代，避免外层默认配置提前拒绝或中断模型请求。只有创意坊服务需要读取服务间密钥。
+在画布服务器设置 `CREATIVE_STUDIO_ORIGIN`、`SUB2API_ORIGIN`、同一份 `CREATIVE_STUDIO_SECRET`，以及 `CREATIVE_STUDIO_CATALOG_FILE`。创意坊服务会把每个账号的模型分组、默认模型和创作偏好保存到 `CREATIVE_STUDIO_DATABASE_FILE` 指定的 SQLite 数据库，生产 Compose 已通过持久卷挂载 `/data`。用 `docker compose -f docker-compose.studio.yml up -d --build` 启动。通过现有 Nginx 代理到 `127.0.0.1:3107`，并为 `/api/studio/` 保留流式响应。部署时将 `STUDIO_CLIENT_MAX_BODY_SIZE` 和 `STUDIO_PROXY_READ_TIMEOUT` 设置为现有 Sub2API 公网网关使用的上传上限和上游读取超时，同步配置外层反代，避免外层默认配置提前拒绝或中断模型请求。只有创意坊服务需要读取服务间密钥。
 
 创意坊从 Sub2API 读取账号有权使用的全部分组，并按组读取实际网关模型。用户选定默认模型后，服务自动创建或复用专用 Key。目录用来指定已联调模型的调用脚本和协议，部署可从空对象开始。下面是按分组录入的示例。
 

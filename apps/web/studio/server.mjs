@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
@@ -17,6 +19,12 @@ const catalog = process.env.CREATIVE_STUDIO_CATALOG_FILE
     ? JSON.parse(await readFile(process.env.CREATIVE_STUDIO_CATALOG_FILE, "utf8"))
     : {};
 if (!secret || secret.length < 32) throw new Error("CREATIVE_STUDIO_SECRET is required");
+
+const databaseFile = process.env.CREATIVE_STUDIO_DATABASE_FILE || "./creative-studio.sqlite";
+await mkdir(dirname(databaseFile), { recursive: true });
+const database = new DatabaseSync(databaseFile);
+database.exec("PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS creative_studio_preferences (user_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+const preferenceKeys = new Set(["agentSettings", "model", "imageModel", "videoModel", "textModel", "audioModel", "audioVoice", "audioFormat", "audioSpeed", "audioInstructions", "videoSize", "videoSeconds", "vquality", "videoGenerateAudio", "videoWatermark", "videoMode", "systemPrompt", "reasoningEffort", "quality", "size", "background", "count", "canvasImageCount", "autoFocusOnSelect", "generationOptions"]);
 
 const actions = new Map([
     ["v1/responses", "text"],
@@ -72,6 +80,55 @@ function cookies(req) {
 function json(res, status, data) {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(data));
+}
+
+function normalizePreferences(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { selectedGroups: [], config: {} };
+    const selectedGroups = Array.isArray(value.selectedGroups)
+        ? [...new Set(value.selectedGroups.filter((id) => typeof id === "string" && /^\d+$/.test(id)))].slice(0, 100)
+        : [];
+    const config = value.config && typeof value.config === "object" && !Array.isArray(value.config)
+        ? Object.fromEntries(Object.entries(value.config).filter(([key]) => preferenceKeys.has(key)))
+        : {};
+    return { selectedGroups, config };
+}
+
+function readPreferences(userId) {
+    const row = database.prepare("SELECT value FROM creative_studio_preferences WHERE user_id = ?").get(userId);
+    if (!row || typeof row.value !== "string") return { selectedGroups: [], config: {}, hasPreferences: false };
+    try {
+        return { ...normalizePreferences(JSON.parse(row.value)), hasPreferences: true };
+    } catch {
+        return { selectedGroups: [], config: {}, hasPreferences: false };
+    }
+}
+
+function writePreferences(userId, value) {
+    const preferences = normalizePreferences(value);
+    const serialized = JSON.stringify(preferences);
+    if (serialized.length > 128 * 1024) throw new StudioError(413, "配置内容过大");
+    database.prepare("INSERT INTO creative_studio_preferences (user_id, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(userId, serialized, Date.now());
+    return preferences;
+}
+
+async function sessionUser(options) {
+    const session = await control("/session", { grant: options.grant, signal: options.signal });
+    const userId = String(session?.user_id ?? "");
+    if (!/^\d+$/.test(userId)) throw new StudioError(502, "无法确认当前账号");
+    return userId;
+}
+
+async function requestJson(req, signal) {
+    const length = Number(req.headers["content-length"] || 0);
+    if (length > 128 * 1024) throw new StudioError(413, "配置内容过大");
+    const input = new Request(origin, { method: req.method, headers: { "content-type": req.headers["content-type"] || "application/json" }, body: Readable.toWeb(req), duplex: "half", signal });
+    const text = await input.text();
+    if (text.length > 128 * 1024) throw new StudioError(413, "配置内容过大");
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new StudioError(400, "配置格式无效");
+    }
 }
 
 function redirect(res, target, cookie) {
@@ -312,7 +369,7 @@ async function serve(req, res, signal) {
         }
         return redirect(res, safeReturn(next), [sessionCookie(grantCookie, exchange.grant), sessionCookie(stateCookie, "", true)]);
     }
-    if (method === "POST" && req.headers.origin !== origin) throw new StudioError(403, "请求来源无效");
+    if (["POST", "PUT"].includes(method) && req.headers.origin !== origin) throw new StudioError(403, "请求来源无效");
     if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") throw new StudioError(403, "请求来源无效");
     if (!grant || !tokenPattern.test(grant)) throw new StudioError(401, "请使用词元互联账号登录");
     const options = { grant, signal, user: req.headers["x-creative-studio-user"] };
@@ -329,6 +386,11 @@ async function serve(req, res, signal) {
     }
     if (method === "GET" && url.pathname === "/api/studio/account") {
         return json(res, 200, await control("/account", options));
+    }
+    if (url.pathname === "/api/studio/preferences" && (method === "GET" || method === "PUT")) {
+        const userId = await sessionUser(options);
+        if (method === "GET") return json(res, 200, readPreferences(userId));
+        return json(res, 200, writePreferences(userId, await requestJson(req, signal)));
     }
     if (method === "GET" && url.pathname === "/api/studio/groups") {
         const [groups, rates] = await Promise.all([control("/groups", options), control("/rates", options)]);

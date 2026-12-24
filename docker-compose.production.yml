@@ -31,6 +31,12 @@ services:
       SUB2API_EXTRA_EMBED_ORIGIN: ${SUB2API_EXTRA_EMBED_ORIGIN:-}
       CREATIVE_STUDIO_SECRET: ${CREATIVE_STUDIO_SECRET}
       CREATIVE_STUDIO_CATALOG_FILE: /run/config/studio-models.json
+      CREATIVE_STUDIO_DATABASE_FILE: /data/creative-studio.sqlite
     volumes:
       - /opt/infinite-canvas/studio-production-v1.0.7/models.json:/run/config/studio-models.json:ro
+      - creative-studio-data:/data
     restart: unless-stopped
+
+volumes:
+  creative-studio-data:
+    name: studio-production-v107-data

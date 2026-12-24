@@ -1,4 +1,4 @@
-import { creativeStudio, createStudioChannels, restoreStudioGroups } from "../services/creative-studio";
+import { creativeStudio, createStudioChannels, hasStudioPreferences, loadStudioPreferences, restoreStudioGroups, saveStudioConfig } from "../services/creative-studio";
 import { initializePlugins } from "../services/plugins/runtime";
 import { createBrowserStorage } from "../services/storage/browser";
 import { prepareBrowserStorage } from "../services/storage/browser-stores";
@@ -25,9 +25,14 @@ export async function startBrowser() {
     const { createBrowserModels } = await import("../services/api/models/browser");
     const { createBrowserChannels } = await import("../services/channels/browser");
     initializeChannels(creativeStudio ? createStudioChannels() : createBrowserChannels());
-    if (creativeStudio) await restoreStudioGroups();
-    const { loadChannelConfig, useConfigStore, getModelConfigIssue } = await import("../stores/use-config-store");
+    if (creativeStudio) {
+        await loadStudioPreferences();
+        await restoreStudioGroups();
+    }
+    const { applyStudioPreferences, loadChannelConfig, useConfigStore, getModelConfigIssue } = await import("../stores/use-config-store");
+    if (creativeStudio) applyStudioPreferences();
     await loadChannelConfig();
+    if (creativeStudio && !hasStudioPreferences()) void saveStudioConfig(useConfigStore.getState().config).catch(() => undefined);
     initializeModels(createBrowserModels());
     if (creativeStudio) {
         const { config, openConfigDialog } = useConfigStore.getState();

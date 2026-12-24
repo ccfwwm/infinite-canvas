@@ -26,6 +26,88 @@ export function studioPreferenceKey(key: string) {
     return creativeStudio ? `creative-studio-v1:${studioSession!.user_id}:${key}` : key;
 }
 
+export type StudioConfigPreferences = Record<string, unknown>;
+export type StudioPreferences = { selectedGroups: string[]; config: StudioConfigPreferences };
+
+const defaultStudioPreferences: StudioPreferences = { selectedGroups: [], config: {} };
+const studioPreferenceKeys = new Set(["agentSettings", "model", "imageModel", "videoModel", "textModel", "audioModel", "audioVoice", "audioFormat", "audioSpeed", "audioInstructions", "videoSize", "videoSeconds", "vquality", "videoGenerateAudio", "videoWatermark", "videoMode", "systemPrompt", "reasoningEffort", "quality", "size", "background", "count", "canvasImageCount", "autoFocusOnSelect", "generationOptions"]);
+let studioPreferences: StudioPreferences = defaultStudioPreferences;
+let studioPreferencesLoaded = false;
+let preferenceSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let preferenceSaveInFlight = false;
+let preferenceSaveWaiters: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
+
+function normalizeStudioPreferences(value: unknown): StudioPreferences {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return defaultStudioPreferences;
+    const input = value as { selectedGroups?: unknown; config?: unknown };
+    const selectedGroups = Array.isArray(input.selectedGroups)
+        ? [...new Set(input.selectedGroups.filter((id): id is string => typeof id === "string" && /^\d+$/.test(id)))].slice(0, 100)
+        : [];
+    const config = input.config && typeof input.config === "object" && !Array.isArray(input.config)
+        ? Object.fromEntries(Object.entries(input.config).filter(([key]) => studioPreferenceKeys.has(key)))
+        : {};
+    return { selectedGroups, config };
+}
+
+export function getStudioConfigPreferences() {
+    return studioPreferences.config;
+}
+
+export function hasStudioPreferences() {
+    return studioPreferencesLoaded;
+}
+
+export async function loadStudioPreferences() {
+    if (!creativeStudio) return studioPreferences;
+    try {
+        const value = await studioRequest<StudioPreferences>("/preferences");
+        studioPreferences = normalizeStudioPreferences(value);
+        studioPreferencesLoaded = (value as StudioPreferences & { hasPreferences?: unknown }).hasPreferences === true;
+    } catch {
+        // 配置服务暂时不可用时继续使用本地缓存，避免阻塞工作台启动。
+    }
+    return studioPreferences;
+}
+
+function schedulePreferenceSave(delay = 500) {
+    if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
+    preferenceSaveTimer = setTimeout(() => void flushPreferenceSave(), delay);
+}
+
+async function flushPreferenceSave() {
+    preferenceSaveTimer = undefined;
+    if (preferenceSaveInFlight || !preferenceSaveWaiters.length || !creativeStudio) return;
+    preferenceSaveInFlight = true;
+    const waiters = preferenceSaveWaiters.splice(0);
+    const snapshot = structuredClone(studioPreferences);
+    try {
+        await studioRequest("/preferences", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot) });
+        waiters.forEach(({ resolve }) => resolve());
+    } catch (error) {
+        waiters.forEach(({ reject }) => reject(error));
+    } finally {
+        preferenceSaveInFlight = false;
+        if (preferenceSaveWaiters.length) schedulePreferenceSave(0);
+    }
+}
+
+export function saveStudioPreferences(value: Partial<StudioPreferences>) {
+    if (!creativeStudio) return Promise.resolve();
+    studioPreferences = normalizeStudioPreferences({
+        ...studioPreferences,
+        ...value,
+        config: { ...studioPreferences.config, ...(value.config ?? {}) },
+    });
+    return new Promise<void>((resolve, reject) => {
+        preferenceSaveWaiters.push({ resolve, reject });
+        schedulePreferenceSave();
+    });
+}
+
+export function saveStudioConfig(config: StudioConfigPreferences) {
+    return saveStudioPreferences({ config });
+}
+
 type Price = {
     currency: string;
     unit?: string;
@@ -107,7 +189,9 @@ async function loadStudioGroup(group: StudioGroup, signal?: AbortSignal, connect
     });
     if (connect) {
         const stored = readSelectedGroups();
-        localStorage.setItem(connectedKey(), JSON.stringify([...new Set([...stored, group.id])]));
+        const selectedGroups = [...new Set([...stored, ...studioPreferences.selectedGroups, group.id])];
+        localStorage.setItem(connectedKey(), JSON.stringify(selectedGroups));
+        void saveStudioPreferences({ selectedGroups }).catch(() => undefined);
     }
     return models;
 }
@@ -124,11 +208,12 @@ function readSelectedGroups(): string[] {
 }
 
 export async function restoreStudioGroups() {
-    const selected = readSelectedGroups();
+    const selected = studioPreferencesLoaded ? studioPreferences.selectedGroups : readSelectedGroups();
     if (!selected.length) return;
     try {
         const groups = await fetchStudioGroups();
         await Promise.allSettled(groups.filter(({ id }) => selected.includes(id)).map((group) => loadStudioGroup(group)));
+        if (!studioPreferencesLoaded) void saveStudioPreferences({ selectedGroups: selected }).catch(() => undefined);
     } catch {
         // The workbench and local projects are still available when the gateway is down.
     }

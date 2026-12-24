@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { appDatabase } from "@workbench/utils/indexed-db";
-import { creativeStudio } from "@workbench/services/creative-studio";
+import { creativeStudio, getStudioConfigPreferences, saveStudioConfig } from "@workbench/services/creative-studio";
 import { channels } from "@workbench/services/channels/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
@@ -176,7 +176,11 @@ export const useConfigStore = create<ConfigStore>()(persist(
         configModel: null,
         autoFetchGroupId: null,
         shouldPromptContinue: false,
-        updateConfig: (key, value) => set((state) => ({ config: { ...state.config, [key]: value } })),
+        updateConfig: (key, value) => set((state) => {
+            const config = { ...state.config, [key]: value };
+            if (creativeStudio) void saveStudioConfig({ [key]: value }).catch(() => undefined);
+            return { config };
+        }),
         isAiConfigReady: (config, model) => !getModelConfigIssue(config, model),
         openConfigDialog: (shouldPromptContinue = false, tab = "builtin:channels", configModel: string | null = null) => set({ isConfigOpen: true, shouldPromptContinue, configSelection: { tab }, configModel }),
         setConfigDialogOpen: (isConfigOpen) => set({ isConfigOpen, configModel: null }),
@@ -194,6 +198,13 @@ export const useConfigStore = create<ConfigStore>()(persist(
 export function useEffectiveConfig() {
     const config = useConfigStore((state) => state.config);
     return useMemo(() => ({ ...config, channelMode: "local" as const }), [config]);
+}
+
+export function applyStudioPreferences() {
+    if (!creativeStudio) return;
+    const preferences = getStudioConfigPreferences();
+    if (!Object.keys(preferences).length) return;
+    useConfigStore.setState((state) => ({ config: { ...state.config, ...(preferences as Partial<AiConfig>) } }));
 }
 
 /**
