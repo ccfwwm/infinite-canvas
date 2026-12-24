@@ -18,6 +18,7 @@ import { CanvasDeleteProjectsDialog } from "@workbench/components/canvas/canvas-
 import { PromptSelectDialog } from "@workbench/components/prompts/prompt-select-dialog";
 import { AssetPickerModal } from "@workbench/components/canvas/asset-picker-modal";
 import { ImagePreviewGroup } from "@workbench/components/ui/image-preview-group";
+import { ReferenceDropZone } from "@workbench/components/ui/reference-drop-zone";
 import { useCopyText } from "@workbench/hooks/use-copy-text";
 import { useGroupedImagePreview } from "@workbench/hooks/use-grouped-image-preview";
 import { useReferenceImages } from "@workbench/hooks/use-reference-images";
@@ -108,7 +109,8 @@ export default function HomePage() {
         }
     };
 
-    return <main className="h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)] text-foreground" onScroll={loadMorePrompts}>
+    return <ReferenceDropZone onFiles={(files) => void addReferenceFiles(files, pageAbort())}>
+        <main className="h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)] text-foreground" onScroll={loadMorePrompts}>
         <div className="mx-auto w-full max-w-6xl px-6 pb-16 pt-12 sm:pt-16">
             <header className="text-center">
                 <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-[38px]">
@@ -189,10 +191,11 @@ export default function HomePage() {
                 </p> : null}
             </section>
         </div>
-        <PromptDetailDialog prompt={selectedPrompt} onClose={() => setSelectedPrompt(null)} onCopy={(text) => void copyText(text, "提示词已复制")} onSaveAsset={(item) => void savePromptAsset(item)} />
-        <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />
-        <AssetPickerModal open={assetPickerOpen} parentSignal={pageSignal.current.signal} onInsert={insertPickedAsset} onClose={() => setAssetPickerOpen(false)} />
-        {preview ? <ImagePreviewGroup items={preview.items} current={preview.index} open onChange={preview.select} onOpenChange={(open) => { if (!open) preview.close(); }} /> : null}
-    </main>;
+            <PromptDetailDialog prompt={selectedPrompt} onClose={() => setSelectedPrompt(null)} onCopy={(text) => void copyText(text, "提示词已复制")} onSaveAsset={(item) => void savePromptAsset(item)} />
+            <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />
+            <AssetPickerModal open={assetPickerOpen} parentSignal={pageSignal.current.signal} onInsert={insertPickedAsset} onClose={() => setAssetPickerOpen(false)} />
+            {preview ? <ImagePreviewGroup items={preview.items} current={preview.index} open onChange={preview.select} onOpenChange={(open) => { if (!open) preview.close(); }} /> : null}
+        </main>
+    </ReferenceDropZone>;
 }
 

@@ -11,6 +11,7 @@ import type { StoredOutputAudio, StoredOutputImage, StoredOutputVideo } from "@i
 import { GenerationWorkspaceSheet } from "@workbench/components/generation-history";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { ImagePreviewGroup } from "@workbench/components/ui/image-preview-group";
+import { ReferenceDropZone } from "@workbench/components/ui/reference-drop-zone";
 import { PromptSelectDialog } from "@workbench/components/prompts/prompt-select-dialog";
 import { AssetPickerModal } from "@workbench/components/canvas/asset-picker-modal";
 import { useGroupedImagePreview } from "@workbench/hooks/use-grouped-image-preview";
@@ -473,6 +474,7 @@ export default function CreatePage() {
     const composer = <CreateComposer {...composerProps} />;
 
     return (
+        <ReferenceDropZone onFiles={(files) => void addReferenceFiles(files, pageAbort())}>
         <main className="flex h-full min-w-0 overflow-hidden bg-background text-foreground">
             <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)]">
                 {blank ? <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
@@ -516,6 +518,7 @@ export default function CreatePage() {
             <AssetPickerModal open={assetPickerOpen} parentSignal={pageSignal.current.signal} onInsert={insertPickedAsset} onClose={() => setAssetPickerOpen(false)} />
             {preview ? <ImagePreviewGroup items={preview.items} current={preview.index} open onChange={preview.select} onOpenChange={(open) => { if (!open) preview.close(); }} /> : null}
         </main>
+        </ReferenceDropZone>
     );
 }
 

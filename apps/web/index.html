@@ -7,6 +7,18 @@
         <link rel="icon" href="/logo.svg" />
         <title>无限画布</title>
         <style>
+            body{margin:0;min-width:320px}
+            .app-loading{min-height:100dvh;display:grid;place-items:center;box-sizing:border-box;padding:32px;background:light-dark(#f7f7f5,#101112);color:light-dark(#202124,#f5f5f5);font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+            .app-loading-card{display:grid;justify-items:center;gap:18px;min-width:min(280px,calc(100vw - 64px));padding:30px 34px;border:1px solid light-dark(#e4e4e1,#2d2f33);border-radius:24px;background:light-dark(rgba(255,255,255,.86),rgba(25,27,29,.86));box-shadow:0 18px 60px rgba(0,0,0,.16);backdrop-filter:blur(18px)}
+            .app-loading-mark{position:relative;display:grid;place-items:center;width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg,#ff7a5f,#f2c94c 48%,#5f7cff);box-shadow:0 10px 28px rgba(95,124,255,.24);animation:app-loading-float 1.8s ease-in-out infinite}
+            .app-loading-mark:after{content:"";position:absolute;inset:-8px;border:1px solid currentColor;border-radius:22px;opacity:.18;animation:app-loading-ring 1.8s ease-out infinite}
+            .app-loading-mark img{width:30px;height:30px;filter:brightness(0) invert(1)}
+            .app-loading-line{display:flex;align-items:center;gap:2px;font-size:14px;letter-spacing:.06em;color:inherit}
+            .app-loading-dots{width:18px;overflow:hidden;animation:app-loading-dots 1.2s steps(4,end) infinite}
+            @keyframes app-loading-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.03)}}
+            @keyframes app-loading-ring{0%{transform:scale(.85);opacity:.28}100%{transform:scale(1.25);opacity:0}}
+            @keyframes app-loading-dots{0%{width:0}100%{width:18px}}
+            @media (prefers-reduced-motion:reduce){.app-loading-mark,.app-loading-mark:after,.app-loading-dots{animation:none}.app-loading-dots{width:18px}}
             .studio-login{min-height:100dvh;display:grid;place-items:center;padding:32px;box-sizing:border-box;background:#f4f0e9;color:#1f242c;font-family:system-ui,sans-serif}
             .studio-login-card{max-width:32rem;border-inline-start:2px solid #f65e43;padding:12px 0 12px clamp(24px,6vw,64px)}
             .studio-login-card h1{font-size:clamp(36px,7vw,62px);letter-spacing:-.06em;margin:10px 0;line-height:1.1}
@@ -25,7 +37,7 @@
         </script>
     </head>
     <body class="bg-background text-foreground antialiased">
-        <div id="root"></div>
+        <div id="root"><main id="app-loading" class="app-loading" role="status" aria-live="polite" aria-label="正在加载工作台"><div class="app-loading-card"><div class="app-loading-mark"><img src="/logo.svg" alt="" /></div><div class="app-loading-line"><span id="app-loading-status">正在加载工作台</span><span class="app-loading-dots" aria-hidden="true">...</span></div></div></main></div>
         <script src="/config.js"></script>
         <script type="module" src="/src/main.tsx"></script>
     </body>

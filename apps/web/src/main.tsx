@@ -1,5 +1,8 @@
 import { creativeStudio, setStudioSession, studioAccountChanged, studioSessionChanges, studioSessionExpired, studioSignedOut, studioSigningOut } from "@infinite-canvas/workbench/services/creative-studio";
 
+const loadingStatus = document.getElementById("app-loading-status");
+if (loadingStatus) loadingStatus.textContent = creativeStudio ? "正在连接词元互联" : "正在打开创作工作台";
+
 async function start() {
     if (creativeStudio) {
         const { renderStudioLogin } = await import("./studio-login");

@@ -61,14 +61,7 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
     return (
         <div className={inline ? "relative w-full" : "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background to-transparent px-3 pb-3 pt-12 sm:px-6 sm:pb-5"}>
             <div className="pointer-events-auto mx-auto max-w-[1000px] rounded-[24px] border bg-card px-3 pb-3 pt-3 sm:px-4 shadow-[0_16px_50px_rgba(0,0,0,0.09)]">
-                <div
-                    className="flex min-h-[84px] items-center gap-3 overflow-x-auto px-1 py-2"
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={(event) => {
-                        event.preventDefault();
-                        onAddFiles(Array.from(event.dataTransfer.files));
-                    }}
-                >
+                <div className="flex min-h-[84px] items-center gap-3 overflow-x-auto px-1 py-2">
                     <button
                         type="button"
                         className="grid h-[72px] w-14 shrink-0 -rotate-6 place-items-center rounded-sm border border-dashed bg-muted/60 text-muted-foreground transition hover:rotate-0 hover:bg-muted hover:text-foreground"
